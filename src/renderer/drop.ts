@@ -14,7 +14,7 @@ import { createSign, type Sign } from './sign.ts';
 import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
 import { connectSystem, describeSong } from './system.ts';
-import { createWater } from './water.ts';
+import { ART_SIZE, createWater } from './water.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
 const canvas = document.querySelector<HTMLCanvasElement>('#drop')!;
@@ -68,6 +68,9 @@ let clear = 1;
 let targetClear = 1;
 let tones: Rgb[] = WATER;
 let targetTones: Rgb[] = WATER;
+/** Обкладинки, які видно крізь краплю: попередня плавно поступається теперішній. */
+let arts: [ImageBitmap | null, ImageBitmap | null] = [null, null];
+let blend = 1;
 let outline = contour.outline(0, 0, 0);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const smooth = (a: number, b: number, v: number) => Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -128,6 +131,7 @@ function tick(now: number): void {
   show += ((volumeOn ? 1 : 0) - show) * quick;
   dull += ((stopped ? 1 : 0) - dull) * k;
   clear += (targetClear - clear) * k;
+  blend += (1 - blend) * k;
   tones = tones.map((t, i) => t.map((v, c) => v + (targetTones[i][c] - v) * k) as Rgb);
 
   // Значок проступає під час потягування й стає яскравим, коли жест спрацює.
@@ -159,7 +163,7 @@ function tick(now: number): void {
   draw(spread > 0.995 ? null : {
     area: big ? { x: 0, y: 0, hx: WINDOW_W / 2, hy: WINDOW_H / 2 }
       : { x: place.x + shift.value, y: place.y, hx: DROP_W / 2, hy: DROP_H / 2 },
-    ...shape, unit, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, outline, drops: spray.drops,
+    ...shape, unit, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, arts, blend, outline, drops: spray.drops,
   });
   label.draw(openness ** 3 * (1 - Math.min(1, signOpacity * 1.6)), x, y);
   drawSign(sign, signOpacity, x, y);
@@ -167,7 +171,7 @@ function tick(now: number): void {
   const settled = audio.paused && phase === 'idle' && !volumeOn
     && contour.still && body.still && spray.still && expand.still(0.001) && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
     && show < 0.004 && signOpacity < 0.004
-    && Math.abs((stopped ? 1 : 0) - dull) < 0.004 && Math.abs(targetClear - clear) < 0.004
+    && Math.abs((stopped ? 1 : 0) - dull) < 0.004 && Math.abs(targetClear - clear) < 0.004 && blend > 0.996
     && tones.every((t, i) => t.every((v, c) => Math.abs(v - targetTones[i][c]) < 0.004));
   if (big && !expand.goal && expand.still(0.004)) setBig(false);
   updateReach(settled);
@@ -270,7 +274,7 @@ function collapse(): void {
 const meaning = (d: Direction | null): Direction | null => (big && d === 'expand' ? null : d);
 
 // --- пісня ---
-interface Info { name?: string; artist?: string; album?: string; tones?: Rgb[]; art?: Blob }
+interface Info { name?: string; artist?: string; album?: string; tones?: Rgb[]; art?: Blob; picture?: ImageBitmap }
 
 async function readInfo(bytes: Uint8Array, nearby?: Uint8Array<ArrayBuffer>): Promise<Info> {
   const common = await parseBuffer(bytes, undefined, { duration: false }).then((m) => m.common, () => undefined);
@@ -282,7 +286,11 @@ async function readInfo(bytes: Uint8Array, nearby?: Uint8Array<ArrayBuffer>): Pr
     const image = await createImageBitmap(art);
     const small = new OffscreenCanvas(48, 48).getContext('2d')!;
     small.drawImage(image, 0, 0, 48, 48);
-    return { ...about, art, tones: palette(small.getImageData(0, 0, 48, 48).data) };
+    const side = Math.min(image.width, image.height);
+    const picture = await createImageBitmap(image, (image.width - side) / 2, (image.height - side) / 2, side, side,
+      { resizeWidth: ART_SIZE, resizeHeight: ART_SIZE, resizeQuality: 'high' });
+    image.close();
+    return { ...about, art, picture, tones: palette(small.getImageData(0, 0, 48, 48).data) };
   } catch {
     return about; // пошкоджена обкладинка не повинна заважати слухати
   }
@@ -313,6 +321,8 @@ async function load(track: Track): Promise<void> {
   label.set(title);
   targetTones = info.tones ?? WATER;
   targetClear = info.tones ? 0 : 1;
+  arts = [arts[1], info.picture ?? null];
+  blend = 0;
   panel.setTrack(song, info.artist ?? '', info.art ?? null, targetTones);
   describeSong(song, info.artist ?? '', info.album ?? '', info.art ?? null);
   songId = 0; // до нового джерела місце ще належить старій пісні

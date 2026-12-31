@@ -2,6 +2,9 @@ import { NODES } from './contour.ts';
 import { DROPLETS, type Droplet } from './spray.ts';
 import type { Rgb } from './palette.ts';
 
+/** Сторона квадратної обкладинки, яку бачить шейдер. */
+export const ART_SIZE = 384;
+
 const VERTEX = `#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}`;
 
@@ -22,7 +25,21 @@ uniform vec3 uTone[3];
 uniform float uOffset[${NODES}];
 uniform vec3 uDrops[${DROPLETS}]; // маленькі краплі: місце від центра великої та радіус; 0 — немає
 uniform float uNeck;     // товщина водяної шийки, фізичні пікселі
+uniform sampler2D uArt[2];  // попередня й теперішня обкладинки
+uniform vec2 uHasArt;    // чи вони є: 0 або 1
+uniform float uBlend;    // перехід від попередньої до теперішньої
 out vec4 color;
+
+// Крапля над картинкою — лінза: посередині збільшує, а до краю стискає.
+vec3 through(sampler2D art,vec2 e,vec2 shape,float size){
+  float q=length(e);
+  vec2 flow=.008*vec2(sin(uSwirl*2.1+e.y*5.),cos(uSwirl*1.7+e.x*5.)); // вода ледь колишеться
+  vec2 at=e*shape*mix(.66,1.,q*q*q*q);
+  float lod=max(0.,log2(${ART_SIZE}.*.33/size));
+  vec2 split=e*.022*q*q*q; // біля краю світло розкладається на кольори
+  return vec3(textureLod(art,.5+.5*(at-split)+flow,lod).r,
+    textureLod(art,.5+.5*at+flow,lod).g,textureLod(art,.5+.5*(at+split)+flow,lod).b);
+}
 
 float offsetAt(float angle){
   float f=fract(angle/6.2831853)*float(${NODES});
@@ -40,7 +57,8 @@ void main(){
 
   // Кожна маленька крапля тягнеться шийкою до великої, але не до сусідніх.
   float host=dist-edge,field=host;
-  vec2 hostE=e;
+  vec2 hostE=e,small=vec2(0.);
+  float only=0.,size=1.; // наскільки тут маленька крапля, а не велика, та її радіус
   for(int i=0;i<${DROPLETS};i++){
     vec3 b=uDrops[i];
     if(b.z<=0.)continue;
@@ -48,7 +66,7 @@ void main(){
     float own=length(p-b.xy)-b.z;
     float h=clamp(.5+.5*(host-own)/uNeck,0.,1.);
     float joined=mix(host,own,h)-uNeck*h*(1.-h);
-    if(joined<field){field=joined;e=mix(hostE,m/max(length(m),1.),h);}
+    if(joined<field){field=joined;small=m/max(length(m),1.);e=mix(hostE,small,h);only=h;size=b.z;}
   }
   float gap=-field;
   float cover=clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),.5)+.5,0.,1.);
@@ -63,24 +81,32 @@ void main(){
   vec3 c=mix(uTone[0],uTone[1],smoothstep(-.35,1.,u.y*.8-u.x*.35));
   c=mix(c,uTone[2],smoothstep(.75,.0,length(u-vec2(-.62,.25)))*.85);
 
+  vec2 has=uHasArt*vec2(1.-uBlend,uBlend);
+  float art=has.x+has.y; // 1 — крізь краплю видно обкладинку
+  c*=1.-art;
+  float wide=max(uHalf.x,uHalf.y);
+  // У шийці картинки обох крапель перетікають одна в одну, а не рвуться.
+  if(art>0.&&only<1.)c+=(1.-only)*(through(uArt[0],hostE,uHalf/wide,wide)*has.x+through(uArt[1],hostE,uHalf/wide,wide)*has.y);
+  if(art>0.&&only>0.)c+=only*(through(uArt[0],small,vec2(1.),size)*has.x+through(uArt[1],small,vec2(1.),size)*has.y);
+
   // Гучність: крапля наповнена, як склянка.
   float surface=(1.-2.*uLevel)+.05*sin(p.x/uHalf.y*5.);
   c=mix(c,mix(c*.55,mix(c,vec3(1.),.42),smoothstep(-.03,.03,e.y-surface)),uShow);
   c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*.6+.35,uDull*.85);
 
-  c=mix(c,c*.5,uOpen*smoothstep(1.,.5,q)); // під назвою темніше, щоб її було легко читати
+  c=mix(c,c*mix(.5,.36,art),uOpen*smoothstep(1.,.5,q)); // під назвою темніше, щоб її було легко читати
 
-  float through=max(dot(n.xy,vec2(.6,.8)),0.);          // світло, що пройшло крізь краплю
-  c+=(vec3(1.)-c)*through*through*.42*smoothstep(1.,.8,q);
-  c*=1.-.5*smoothstep(.62,1.,q)*(1.-.55*through);       // темніший край
-  float rim=smoothstep(.8,.88,q)*smoothstep(.97,.9,q)*smoothstep(.55,.95,through);
+  float glow=max(dot(n.xy,vec2(.6,.8)),0.);          // світло, що пройшло крізь краплю
+  c+=(vec3(1.)-c)*glow*glow*mix(.42,.3,art)*smoothstep(1.,.8,q);
+  c*=1.-mix(.5,.42,art)*smoothstep(mix(.62,.78,art),1.,q)*(1.-.55*glow);       // темніший край
+  float rim=smoothstep(.8,.88,q)*smoothstep(.97,.9,q)*smoothstep(.55,.95,glow);
   float spec=pow(max(dot(n,normalize(vec3(-.42,-.62,.66))),0.),38.);
   vec2 g=mat2(.88,-.47,.47,.88)*(n.xy-vec2(-.33,-.55));
-  float pane=smoothstep(1.,.55,length(g/vec2(.42,.21)))*(.75-.5*smoothstep(-.75,-.3,n.y));
+  float pane=smoothstep(1.,.55,length(g/vec2(.42,.21)))*(.75-.5*smoothstep(-.75,-.3,n.y))*mix(1.,.62,art);
   float light=clamp(rim*.55+spec*.55+pane,0.,1.);
   c=mix(c,vec3(1.),light);
 
-  float body=mix(.96,mix(.38,.88,smoothstep(.35,1.,q)),uClear)*(1.-.35*uDull);
+  float body=mix(mix(.96,mix(.97,.8,smoothstep(.7,1.,q)),art),mix(.38,.88,smoothstep(.35,1.,q)),uClear)*(1.-.35*uDull);
   body=mix(body,.96,uOpen*.75);
   float a=max(body,light)*cover;
   color=vec4(c*a,a);
@@ -101,6 +127,9 @@ export interface Scene {
   dull: number;
   clear: number;
   tones: Rgb[];
+  /** Попередня й теперішня обкладинки, перехід між ними від 0 до 1. */
+  arts: [ImageBitmap | null, ImageBitmap | null];
+  blend: number;
   outline: Float32Array;
   /** Координати від центра великої краплі, не від середини вікна. */
   drops: Droplet[];
@@ -155,6 +184,19 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
   const [uClear, uSwirl, uLevel, uShow, uDull] =
     ['uClear', 'uSwirl', 'uLevel', 'uShow', 'uDull'].map(at);
 
+  gl.uniform1iv(at('uArt'), [0, 1]);
+  const [uHasArt, uBlend] = ['uHasArt', 'uBlend'].map(at);
+  const textures = [0, 1].map((i) => {
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return { shown: null as ImageBitmap | null };
+  });
+
   return (s) => {
     const scale = devicePixelRatio;
     const w = Math.round(canvas.clientWidth * scale);
@@ -180,6 +222,15 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
     gl.uniform1f(uLevel, s.level);
     gl.uniform1f(uShow, s.show);
     gl.uniform1f(uDull, s.dull);
+    s.arts.forEach((art, i) => {
+      if (!art || textures[i].shown === art) return;
+      textures[i].shown = art;
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    });
+    gl.uniform2f(uHasArt, s.arts[0] ? 1 : 0, s.arts[1] ? 1 : 0);
+    gl.uniform1f(uBlend, s.blend);
     gl.uniform3fv(uTone, s.tones.flat());
     gl.uniform1fv(uOffset, s.outline);
     gl.uniform3fv(uDrops, s.drops.flatMap((d) => [d.x * scale, d.y * scale, d.flying ? d.r * scale : 0]));
