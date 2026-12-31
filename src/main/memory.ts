@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { cleanSettings, type Settings } from '../settings.ts';
 import type { Point } from './place.ts';
 
 /** Те, що плеєр пам'ятає між запусками. */
@@ -12,6 +13,7 @@ export interface Remembered {
   volume: number;
   pinned: boolean;
   drop: Point | null;
+  settings: Settings;
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -27,6 +29,7 @@ export function sanitize(raw: unknown): Remembered {
     volume: isCount(r.volume) ? Math.min(1, r.volume) : 0.8,
     pinned: r.pinned !== false,
     drop: drop && Number.isFinite(drop.x) && Number.isFinite(drop.y) ? { x: drop.x, y: drop.y } : null,
+    settings: cleanSettings(r.settings),
   };
 }
 

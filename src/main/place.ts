@@ -25,22 +25,22 @@ function keep(at: number, half: number, from: number, length: number, snap: numb
  * Розкладка за бажаним місцем краплі. Програвач розкривається вгору від неї,
  * тож середина вікна стоїть над краплею, але біля країв екрана відступає всередину.
  */
-export function layoutDrop(wish: Point, area: Rect): Layout {
-  const drop = { x: keep(wish.x, RADIUS, area.x, area.width, SNAP), y: keep(wish.y, RADIUS, area.y, area.height, SNAP) };
+export function layoutDrop(wish: Point, area: Rect, radius = RADIUS): Layout {
+  const drop = { x: keep(wish.x, radius, area.x, area.width, SNAP), y: keep(wish.y, radius, area.y, area.height, SNAP) };
   return {
     drop,
     middle: {
       x: keep(drop.x, PANEL_W / 2, area.x, area.width, 0),
-      y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0),
+      y: keep(drop.y + radius - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0),
     },
   };
 }
 
 /** Розкладка за бажаним місцем розкритого програвача; згорнеться він униз посередині. */
-export function layoutPanel(wish: Point, area: Rect): Layout {
+export function layoutPanel(wish: Point, area: Rect, radius = RADIUS): Layout {
   const middle = {
     x: keep(wish.x, PANEL_W / 2, area.x, area.width, SNAP),
     y: keep(wish.y, PANEL_H / 2, area.y, area.height, SNAP),
   };
-  return { middle, drop: { x: middle.x, y: middle.y + PANEL_H / 2 - RADIUS } };
+  return { middle, drop: { x: middle.x, y: middle.y + PANEL_H / 2 - radius } };
 }

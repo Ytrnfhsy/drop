@@ -115,7 +115,7 @@ test('розкрита форма ширша й зсувається разом 
   assert.ok(!hit(50, 100) && !hit(212, 100) && !hit(58, 62));
 });
 
-const HOST: Host = { hx: 36, hy: 36, up: -1, swell: () => 0 };
+const HOST: Host = { hx: 36, hy: 36, up: -1, scale: 1, jumps: 1, swell: () => 0 };
 
 test('маленька крапля відривається, лишається у вікні й зливається назад', () => {
   for (const up of [-1, 1] as const) {

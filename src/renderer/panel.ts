@@ -10,6 +10,7 @@ export interface Controls {
   jump(index: number): void;
   pin(pinned: boolean): void;
   collapse(): void;
+  settings(): void;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -57,6 +58,7 @@ export function createPanel(controls: Controls) {
   $('previous').onclick = () => controls.step(-1);
   $('next').onclick = () => controls.step(1);
   $('collapse').onclick = controls.collapse;
+  $('settings').onclick = controls.settings;
   pin.onclick = () => controls.pin(pin.getAttribute('aria-pressed') !== 'true');
   seek.oninput = () => { seeking = true; fill(seek); $('now').textContent = clock(Number(seek.value)); };
   seek.onchange = () => { seeking = false; controls.seek(Number(seek.value)); };

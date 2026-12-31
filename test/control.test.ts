@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
@@ -106,7 +107,7 @@ test('пам\'ять переживає перезапуск і зіпсован
   const path = join(mkdtempSync(join(tmpdir(), 'nx-')), 'тека', 'memory.json');
   const first = new Memory(path);
   assert.equal(first.now.volume, 0.8);
-  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 } });
+  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 }, settings: { ...DEFAULTS, size: 1.2, resume: false } });
   first.flush();
   assert.deepEqual(new Memory(path).now, first.now);
 
@@ -121,5 +122,21 @@ test('пам\'ять переживає перезапуск і зіпсован
 
 test('дивні значення в пам\'яті замінюються звичайними', () => {
   const m = sanitize({ opened: ['/а', 5], current: 1, seconds: -3, volume: 7, pinned: 'так', drop: { x: 'ні', y: 1 } });
-  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null });
+  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null, settings: DEFAULTS });
+});
+
+test('налаштування тримаються меж', () => {
+  assert.deepEqual(cleanSettings({ size: 9, clarity: -1, pulse: 'сильно', jumps: 0, resume: false, зайве: 1 }),
+    { size: 1.4, clarity: 0, pulse: 1, jumps: 0, resume: false });
+});
+
+test('найбільша крапля теж не виходить за вікно', () => {
+  const area = { x: 0, y: 30, width: 1000, height: 700 };
+  const radius = 36 * 1.4;
+  for (const [x, y] of [[0, 0], [999, 0], [0, 999], [999, 999], [500, 80], [500, 400]]) {
+    const { drop, middle } = layoutDrop({ x, y }, area, radius);
+    assert.ok(drop.x - radius >= 0 && drop.x + radius <= 1000 && drop.y - radius >= 30 && drop.y + radius <= 730);
+    assert.ok(Math.abs(drop.x - middle.x) + radius * 1.4 <= WINDOW_W / 2 && Math.abs(drop.y - middle.y) + radius * 1.4 <= WINDOW_H / 2);
+    assert.deepEqual(layoutDrop(layoutPanel(middle, area, radius).drop, area, radius).middle, layoutPanel(middle, area, radius).middle);
+  }
 });

@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { RADIUS, WINDOW_H, WINDOW_W, type Place, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
 import { layoutDrop, layoutPanel, type Layout, type Point } from './place.ts';
+import { cleanSettings } from '../settings.ts';
 import { Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
@@ -32,6 +33,7 @@ function run(): void {
   // Без справної відеокарти воду малює процесор. «Unsafe» стосується чужих сторінок, а тут лише своя.
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');
   let win: BrowserWindow | null = null;
+  let panel: BrowserWindow | null = null; // віконце налаштувань
   let state: PlayerState = { loaded: false, playing: false };
   let onTop = true;
   let big = false;
@@ -129,9 +131,39 @@ function run(): void {
     memory.set({ pinned: value });
     win?.setAlwaysOnTop(value);
     win?.setVisibleOnAllWorkspaces(value);
-    win?.webContents.send('pinned', value);
+    for (const w of [win, panel]) w?.webContents.send('pinned', value);
+    panel?.setAlwaysOnTop(value); // інакше крапля накривала б його
     win?.setSkipTaskbar(value); // звичайне вікно мусить бути в панелі, інакше його не знайти
   }
+
+  const radius = () => RADIUS * memory.now.settings.size;
+
+  function openSettings(): void {
+    if (panel) return panel.focus();
+    panel = new BrowserWindow({
+      width: 400, height: 510, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false,
+      title: 'Налаштування NX Крапля', backgroundColor: '#0f303c', autoHideMenuBar: true, show: false, alwaysOnTop: onTop,
+      webPreferences: { preload: join(__dirname, 'preload.cjs') },
+    });
+    panel.removeMenu();
+    panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    panel.webContents.on('will-navigate', (e) => e.preventDefault());
+    panel.once('ready-to-show', () => panel?.show());
+    panel.on('closed', () => { panel = null; });
+    void panel.loadFile(join(__dirname, 'settings.html'));
+  }
+  ipcMain.on('open-settings', openSettings);
+  ipcMain.on('settings-ready', () => {
+    panel?.webContents.send('settings', memory.now.settings);
+    panel?.webContents.send('pinned', onTop);
+  });
+  ipcMain.on('change-settings', (_e, raw: unknown) => {
+    const settings = cleanSettings(raw);
+    const resized = settings.size !== memory.now.settings.size;
+    memory.set({ settings });
+    win?.webContents.send('settings', settings);
+    if (resized) settle();
+  });
 
   const setInput = createInputShape();
   function setReach(reach: Reach): void {
@@ -157,6 +189,11 @@ function run(): void {
     };
     win?.setPosition(middle.x - WINDOW_W / 2, middle.y - WINDOW_H / 2);
     win?.webContents.send('place', place);
+  }
+
+  /** Перевіряє місце наново: змінився екран або розмір краплі. */
+  function settle(): void {
+    arrange(big ? layoutPanel(layout.middle, areaAt(layout.middle), radius()) : layoutDrop(layout.drop, areaAt(layout.drop), radius()));
   }
 
   app.on('second-instance', (_e, argv, cwd) => {
@@ -195,12 +232,14 @@ function run(): void {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     const origin = big ? start.middle : start.drop;
     const wish = { x: origin.x + dx, y: origin.y + dy };
-    arrange((big ? layoutPanel : layoutDrop)(wish, areaAt(wish)));
+    arrange((big ? layoutPanel : layoutDrop)(wish, areaAt(wish), radius()));
   });
   ipcMain.on('state', (_e, next: PlayerState) => { state = next; });
   ipcMain.on('ready', () => {
     const paths = pathArgs(process.argv, process.cwd());
-    const { opened } = memory.now;
+    const { settings } = memory.now;
+    const opened = settings.resume ? memory.now.opened : [];
+    win?.webContents.send('settings', settings);
     win?.webContents.send('volume', memory.now.volume);
     // Та сама папка, що й минулого разу, грає далі, а не спочатку.
     const again = paths.length > 0 && paths.join('\n') === opened.join('\n') && !isAudio(paths[0]);
@@ -215,6 +254,7 @@ function run(): void {
       { label: state.playing ? 'Пауза' : 'Грати', enabled: state.loaded, click: () => win?.webContents.send('toggle') },
       { type: 'separator' },
       { label: 'Поверх усіх вікон', type: 'checkbox', checked: onTop, click: (item) => setOnTop(item.checked) },
+      { label: 'Налаштування…', click: openSettings },
       { type: 'separator' },
       { label: 'Вийти', click: () => app.quit() },
     ]).popup({ window: win ?? undefined });
@@ -222,9 +262,9 @@ function run(): void {
 
   void app.whenReady().then(async () => {
     const { workArea: a } = screen.getPrimaryDisplay();
-    const inset = RADIUS + EDGE;
+    const inset = radius() + EDGE;
     const drop = memory.now.drop ?? { x: a.x + a.width - inset, y: a.y + a.height - inset };
-    layout = layoutDrop(drop, areaAt(drop)); // екран могли від'єднати
+    layout = layoutDrop(drop, areaAt(drop), radius()); // екран могли від'єднати
     win = new BrowserWindow({
       x: layout.middle.x - WINDOW_W / 2, y: layout.middle.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
       title: 'NX Крапля',
@@ -236,18 +276,18 @@ function run(): void {
         backgroundThrottling: false, // крапля живе й тоді, коли фокус в іншому вікні
       },
     });
+    win.on('closed', () => app.quit()); // без краплі саме віконце налаштувань ні до чого
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     await win.loadFile(join(__dirname, 'index.html'));
     // Спершу показуємо порожню форму: крапля з'явиться одразу на своєму місці.
     setReach({ hx: 9, hy: 9, x: 0, y: 0, columns: [{ x: 0, y: 0, width: 1, height: 1 }] });
-    const refresh = () => arrange(layoutDrop(layout.drop, areaAt(layout.drop)));
-    screen.on('display-metrics-changed', refresh);
-    screen.on('display-removed', refresh);
+    screen.on('display-metrics-changed', settle);
+    screen.on('display-removed', settle);
     setOnTop(memory.now.pinned);
     win.showInactive(); // не забираємо фокус у поточної програми
     // Менеджер вікон під час появи втискає все вікно в екран разом із прозорими
     // полями. Щойно воно з'явилося, ставимо на справжнє місце.
-    setTimeout(refresh, 150);
+    setTimeout(settle, 150);
   });
 }

@@ -16,9 +16,9 @@ export function createTitle(root: HTMLElement) {
       root.append(first.cloneNode(true));
       root.style.setProperty('--time', `${(first.offsetWidth / SPEED / 0.85).toFixed(2)}s`);
     },
-    draw(opacity: number, x: number, y: number): void {
+    draw(opacity: number, x: number, y: number, scale: number): void {
       root.style.opacity = String(opacity);
-      root.style.transform = `translate(${x}px,${y}px)`;
+      root.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
       if (visible === opacity > 0.02) return;
       visible = !visible;
       root.classList.toggle('run', visible); // щоразу з початку назви

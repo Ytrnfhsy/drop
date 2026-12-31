@@ -19,7 +19,15 @@ const STEP = 1 / 120;
  * Велика крапля, від якої відриваються маленькі. `swell` — наскільки її поверхня зараз
  * випнута в цьому напрямку, пікселі: на ударі вона роздувається й сховала б їх під собою.
  */
-export interface Host { hx: number; hy: number; up: 1 | -1; swell(angle: number): number }
+export interface Host {
+  hx: number;
+  hy: number;
+  up: 1 | -1;
+  /** Розмір краплі та бажана висота стрибків відносно звичайних. */
+  scale: number;
+  jumps: number;
+  swell(angle: number): number;
+}
 /** Координати від центра великої краплі, тож маленькі рухаються разом із нею. */
 export interface Droplet { flying: boolean; x: number; y: number; vx: number; vy: number; r: number }
 /** Крапля торкнулася великої: кут місця та сила, додатна — відрив, від'ємна — падіння. */
@@ -30,6 +38,7 @@ export class Spray {
 
   /** Усі смуги, що звучать в ударі, підстрибують одночасно. */
   hit({ strength, bands }: Hit, host: Host, poke: Poke): void {
+    if (host.jumps <= 0) return;
     bands.forEach((share, i) => {
       if (share >= SHARE && !this.drops[i].flying) this.launch(i, strength * (0.6 + 0.4 * share), host, poke);
     });
@@ -37,13 +46,14 @@ export class Spray {
 
   launch(i: number, strength: number, host: Host, poke: Poke): void {
     const d = this.drops[i];
+    d.r = SIZE[i] * host.scale;
     const angle = host.up * (Math.PI / 2 - TILT[i]);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const edge = edgeAt(cos, sin, host.hx, host.hy) + host.swell(angle) - d.r; // народжується під самою поверхнею
     // Слабкий удар лише випинає горбик: на відрив від поверхні не вистачає розгону.
     const force = Math.min(1, strength);
-    const height = (MAX_HEIGHT + d.r * 2) * force;
+    const height = (MAX_HEIGHT * host.scale + d.r * 2) * force * host.jumps;
     d.flying = true;
     d.x = cos * edge;
     d.y = sin * edge;

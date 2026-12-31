@@ -10,6 +10,7 @@ import { Gesture, HOLD_MS, type Action, type Direction } from './gesture.ts';
 import { createPanel } from './panel.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
 import { loudReference, Rhythm, rmsOf } from './rhythm.ts';
+import { DEFAULTS, type Settings } from '../settings.ts';
 import { createSign, type Sign } from './sign.ts';
 import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
@@ -49,6 +50,7 @@ let volume = 0.8;
 let volumeShownAt = -Infinity;
 const VOLUME_MS = 1000;
 
+let settings: Settings = DEFAULTS;
 const hx = new Spring(RADIUS, 260, 21);
 const hy = new Spring(RADIUS, 320, 22);
 /** Зсув усередину екрана, коли розкритій краплі бракує місця біля краю. */
@@ -99,10 +101,10 @@ function tick(now: number): void {
     const hit = rhythm.read(spectrum, context.sampleRate, rmsOf(wave), dt);
     // Один удар рухає все разом: і велику краплю, і маленькі.
     if (hit) {
-      body.hit(hit.strength);
+      body.hit(hit.strength * settings.pulse);
       if (gesture.phase === 'idle' && !big) spray.hit(hit, host(), poke);
     }
-    levels = scaled(levels, 0.25 + 0.75 * rhythm.loud);
+    levels = scaled(levels, (0.25 + 0.75 * rhythm.loud) * settings.pulse);
     // Кольори перетікають швидше там, де музика щільніша.
     swirl += (0.12 + 0.9 * (levels.bass + levels.lowMid + levels.highMid) / 3) * dt;
   }
@@ -113,13 +115,14 @@ function tick(now: number): void {
   const { phase, progress } = gesture;
   const direction = meaning(gesture.direction);
   const open = !big && phase !== 'moving' && (hover || phase !== 'idle');
-  hx.goal = open ? OPEN_X : RADIUS;
-  hy.goal = open ? OPEN_Y : RADIUS;
-  const need = OPEN_X + 16;
+  const { size } = settings;
+  hx.goal = (open ? OPEN_X : RADIUS) * size;
+  hy.goal = (open ? OPEN_Y : RADIUS) * size;
+  const need = OPEN_X * size + 16;
   const { left, right } = place;
   shift.goal = !open ? 0 : left < need ? need - left : right < need ? right - need : 0;
   for (const s of [hx, hy, shift]) s.step(dt);
-  const openness = Math.min(1, Math.max(0, (hx.value - RADIUS) / (OPEN_X - RADIUS)));
+  const openness = Math.min(1, Math.max(0, (hx.value / settings.size - RADIUS) / (OPEN_X - RADIUS)));
   pull.goal = phase === 'pulling' && !big ? 0.85 * progress : 0;
   expand.step(dt);
   if (phase === 'pulling') pullAngle = Math.atan2(gesture.dy, gesture.dx);
@@ -150,7 +153,7 @@ function tick(now: number): void {
   const shape = {
     hx: mix(hx.value * body.size.value, PANEL_W / 2, expand.value),
     hy: mix(unit, PANEL_H / 2, expand.value),
-    round: mix(roundness(hx.value, hy.value), PANEL_ROUND, spread),
+    round: mix(roundness(hx.value / size, hy.value / size), PANEL_ROUND, spread),
   };
   if (big) {
     // У розкритому вікні край рівний, а поки воно розтікається — хвилюється, як вода.
@@ -162,11 +165,11 @@ function tick(now: number): void {
   // Під розкритим вікном вода порожня.
   draw(spread > 0.995 ? null : {
     area: big ? { x: 0, y: 0, hx: WINDOW_W / 2, hy: WINDOW_H / 2 }
-      : { x: place.x + shift.value, y: place.y, hx: DROP_W / 2, hy: DROP_H / 2 },
-    ...shape, unit, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, arts, blend, outline, drops: spray.drops,
+      : { x: place.x + shift.value, y: place.y, hx: DROP_W / 2 * size, hy: dropRoom() },
+    ...shape, unit, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, arts, blend, outline, clarity: settings.clarity, scale: size, drops: spray.drops,
   });
-  label.draw(openness ** 3 * (1 - Math.min(1, signOpacity * 1.6)), x, y);
-  drawSign(sign, signOpacity, x, y);
+  label.draw(openness ** 3 * (1 - Math.min(1, signOpacity * 1.6)), x, y, size);
+  drawSign(sign, signOpacity, x, y, size);
 
   const settled = audio.paused && phase === 'idle' && !volumeOn
     && contour.still && body.still && spray.still && expand.still(0.001) && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
@@ -184,7 +187,7 @@ function center(): { x: number; y: number } {
   const k = expand.value;
   // Велике вікно трохи піддається за мишею, показуючи, що жест помічено.
   const lean = big && gesture.phase === 'pulling' ? 14 / Math.max(60, Math.hypot(gesture.dx, gesture.dy)) : 0;
-  const calmer = 1 - 0.6 * Math.min(1, Math.max(0, (hx.value - RADIUS) / (OPEN_X - RADIUS)));
+  const calmer = 1 - 0.6 * Math.min(1, Math.max(0, (hx.value / settings.size - RADIUS) / (OPEN_X - RADIUS)));
   return {
     x: mix(from.x + shift.value + body.x.value * calmer, gesture.dx * lean, k),
     y: mix(from.y + body.y.value * calmer, gesture.dy * lean, k),
@@ -195,11 +198,14 @@ const scaled = (l: Levels, k: number): Levels =>
   ({ bass: l.bass * k, lowMid: l.lowMid * k, highMid: l.highMid * k, high: l.high * k });
 
 /** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
+/** Скільки місця над центром краплі треба для найвищого стрибка. */
+const dropRoom = () => settings.size * (RADIUS + 34 + (MAX_HEIGHT + 14) * Math.max(1, settings.jumps));
 function host(): Host {
   return {
     hx: hx.value * body.size.value, hy: hy.value * body.size.value,
     swell: (angle) => hy.value * body.size.value * outlineAt(outline, angle),
-    up: place && place.top < RADIUS + MAX_HEIGHT + 34 ? 1 : -1,
+    scale: settings.size, jumps: settings.jumps,
+    up: place && place.top < dropRoom() - 24 ? 1 : -1,
   };
 }
 
@@ -215,20 +221,20 @@ function columns(): Column[] {
     const pad = d.r + 12;
     if (!d.flying) lanes[i] = null;
     else {
-      lanes[i] ??= { x: Math.round(x + d.x - pad), y: (place?.y ?? 0) - (up < 0 ? DROP_H / 2 : 0), width: 2 * pad, height: DROP_H / 2 };
+      lanes[i] ??= { x: Math.round(x + d.x - pad), y: (place?.y ?? 0) - (up < 0 ? dropRoom() : 0), width: 2 * pad, height: dropRoom() };
     }
   });
   return lanes.filter((l) => l !== null);
 }
 function updateReach(settled: boolean): void {
-  const slack = settled ? 1 : Math.ceil(RADIUS * (MAX_SWELL + 0.05)) + 8;
+  const slack = settled ? 1 : Math.ceil(RADIUS * settings.size * (MAX_SWELL + 0.05)) + 8;
   const from = place!;
   const next: Reach = big
     ? expand.goal && expand.still(0.01) && gesture.phase === 'idle'
       ? { hx: PANEL_W / 2, hy: PANEL_H / 2, round: 14, x: 0, y: 0, columns: [] }
       : { hx: WINDOW_W, hy: WINDOW_H, x: 0, y: 0, columns: [] }
     : gesture.phase !== 'idle' || Math.abs(pull.value) > 0.02
-      ? { hx: DROP_W / 2 + Math.abs(shift.goal), hy: DROP_H / 2, x: from.x + shift.goal, y: from.y, columns: [] }
+      ? { hx: DROP_W / 2 * settings.size + Math.abs(shift.goal), hy: DROP_H / 2 * settings.size, x: from.x + shift.goal, y: from.y, columns: [] }
       // Беремо більше з теперішнього й майбутнього розміру, щоб не обрізати краплю дорогою.
       : {
         hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack,
@@ -389,6 +395,7 @@ const panel = createPanel({
   volume: (value) => { setVolume(value); nx.rememberVolume(volume); },
   jump: (index) => nx.jump(index),
   pin: (pinned) => nx.setPinned(pinned),
+  settings: () => { collapse(); nx.openSettings(); }, // краплю має бути видно, поки її міняють
 });
 const showTime = () => panel.setTime(audio.currentTime, audio.duration);
 for (const event of ['timeupdate', 'durationchange', 'seeked', 'emptied']) audio.addEventListener(event, showTime);
@@ -549,6 +556,7 @@ addEventListener('resize', wake);
 nx.onPlace((next) => { place = next; wake(); });
 label.set('Перетягни сюди пісню');
 nx.onTrack((track) => void load(track));
+nx.onSettings((next) => { settings = next; wake(); });
 nx.onToggle(toggle);
 nx.onVolume(setVolume);
 nx.onQueue(panel.setQueue);

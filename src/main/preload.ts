@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Bridge } from '../shared.ts';
 
 const bridge: Bridge = {
+  onSettings: (cb) => { ipcRenderer.on('settings', (_e, settings) => cb(settings)); },
+  changeSettings: (settings) => ipcRenderer.send('change-settings', settings),
+  openSettings: () => ipcRenderer.send('open-settings'),
+  settingsReady: () => ipcRenderer.send('settings-ready'),
   onTrack: (cb) => { ipcRenderer.on('track', (_e, track) => cb(track)); },
   onToggle: (cb) => { ipcRenderer.on('toggle', () => cb()); },
   onQueueEnd: (cb) => { ipcRenderer.on('queue-end', () => cb()); },

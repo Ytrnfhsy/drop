@@ -24,6 +24,7 @@ uniform float uClear;    // 1 — прозора вода без обклади�
 uniform vec3 uTone[3];
 uniform float uOffset[${NODES}];
 uniform vec3 uDrops[${DROPLETS}]; // маленькі краплі: місце від центра великої та радіус; 0 — немає
+uniform float uClarity;  // 1 — крізь воду добре видно й вікна під нею
 uniform float uNeck;     // товщина водяної шийки, фізичні пікселі
 uniform sampler2D uArt[2];  // попередня й теперішня обкладинки
 uniform vec2 uHasArt;    // чи вони є: 0 або 1
@@ -107,6 +108,7 @@ void main(){
   c=mix(c,vec3(1.),light);
 
   float body=mix(mix(.96,mix(.97,.8,smoothstep(.7,1.,q)),art),mix(.38,.88,smoothstep(.35,1.,q)),uClear)*(1.-.35*uDull);
+  body=mix(body,body*mix(.3,.8,smoothstep(.6,1.,q)),uClarity);
   body=mix(body,.96,uOpen*.75);
   float a=max(body,light)*cover;
   color=vec4(c*a,a);
@@ -126,6 +128,9 @@ export interface Scene {
   show: number;
   dull: number;
   clear: number;
+  clarity: number;
+  /** Розмір краплі відносно звичайного. */
+  scale: number;
   tones: Rgb[];
   /** Попередня й теперішня обкладинки, перехід між ними від 0 до 1. */
   arts: [ImageBitmap | null, ImageBitmap | null];
@@ -179,7 +184,7 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
   const at = (name: string) => gl.getUniformLocation(program, name);
   const [uSize, uCenter, uTone, uOffset] = ['uSize', 'uCenter', 'uTone', 'uOffset'].map(at);
   const [uHalf, uRound, uOpen] = ['uHalf', 'uRound', 'uOpen'].map(at);
-  const [uDrops, uNeck] = ['uDrops', 'uNeck'].map(at);
+  const [uDrops, uNeck, uClarity] = ['uDrops', 'uNeck', 'uClarity'].map(at);
   const uUnit = at('uUnit');
   const [uClear, uSwirl, uLevel, uShow, uDull] =
     ['uClear', 'uSwirl', 'uLevel', 'uShow', 'uDull'].map(at);
@@ -234,7 +239,8 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
     gl.uniform3fv(uTone, s.tones.flat());
     gl.uniform1fv(uOffset, s.outline);
     gl.uniform3fv(uDrops, s.drops.flatMap((d) => [d.x * scale, d.y * scale, d.flying ? d.r * scale : 0]));
-    gl.uniform1f(uNeck, 9 * scale);
+    gl.uniform1f(uNeck, 9 * s.scale * scale);
+    gl.uniform1f(uClarity, s.clarity);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }

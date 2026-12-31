@@ -1,3 +1,5 @@
+import type { Settings } from './settings.ts';
+
 /** Розміри краплі в пікселях CSS, спільні для вікна та малювання. */
 export const RADIUS = 36;
 /** Під курсором крапля розтікається: півширина й піввисота. */
@@ -58,6 +60,12 @@ export interface PlayerState {
 }
 
 export interface Bridge {
+  onSettings(cb: (settings: Settings) => void): void;
+  changeSettings(settings: Settings): void;
+  /** Просить показати віконце налаштувань. */
+  openSettings(): void;
+  /** Віконце налаштувань готове отримати теперішні значення. */
+  settingsReady(): void;
   onTrack(cb: (track: Track) => void): void;
   onToggle(cb: () => void): void;
   /** Черга скінчилася сама собою. */
