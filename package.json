@@ -1,6 +1,6 @@
 {
-  "name": "nx-player",
-  "version": "0.1.0",
+  "name": "drop",
+  "version": "0.2.0",
   "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
   "private": true,
   "main": "dist/main.cjs",
@@ -25,11 +25,11 @@
   "dependencies": {
     "koffi": "^3.6.0"
   },
-  "homepage": "https://github.com/ytrnfhsy/nx-player",
+  "homepage": "https://github.com/ytrnfhsy/drop",
   "author": "ytrnfhsy",
-  "desktopName": "nx-player.desktop",
+  "desktopName": "drop.desktop",
   "build": {
-    "appId": "io.github.ytrnfhsy.nx-player",
+    "appId": "io.github.ytrnfhsy.drop",
     "npmRebuild": false,
     "files": [
       "dist/**",
@@ -42,9 +42,9 @@
       "uk",
       "en-US"
     ],
-    "artifactName": "nx-player-${version}-${arch}.${ext}",
+    "artifactName": "drop-${version}-${arch}.${ext}",
     "linux": {
-      "executableName": "nx-player",
+      "executableName": "drop",
       "icon": "build/icon.png",
       "category": "AudioVideo;Audio;Player",
       "synopsis": "Аудіоплеєр-крапля",
@@ -60,7 +60,7 @@
       ],
       "desktop": {
         "entry": {
-          "Name": "NX Крапля",
+          "Name": "Drop",
           "GenericName": "Аудіоплеєр",
           "Comment": "Крапля води, що пульсує від музики",
           "Keywords": "музика;плеєр;music;player;"
@@ -70,7 +70,17 @@
     "rpm": {
       "fpm": [
         "--rpm-compression",
-        "gzip"
+        "gzip",
+        "--replaces",
+        "nx-player"
+      ]
+    },
+    "deb": {
+      "fpm": [
+        "--replaces",
+        "nx-player",
+        "--conflicts",
+        "nx-player"
       ]
     }
   }

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { cleanSettings, type Settings } from '../settings.ts';
 import type { Point } from './place.ts';
@@ -14,6 +14,14 @@ export interface Remembered {
   pinned: boolean;
   drop: Point | null;
   settings: Settings;
+}
+
+/** Переносить пам'ять від попередньої назви плеєра, якщо своєї ще немає. */
+export function inherit(from: string, to: string): void {
+  try {
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to, constants.COPYFILE_EXCL);
+  } catch { /* старої пам'яті немає або нова вже є */ }
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;

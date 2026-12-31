@@ -6,9 +6,9 @@ const quote = (path: string) => `"${path.replace(/(["`$\\])/g, '\\$1').replaceAl
 
 export const desktopEntry = (program: string) => `[Desktop Entry]
 Type=Application
-Name=NX Крапля
+Name=Drop
 Exec=${quote(program)}
-Icon=nx-player
+Icon=drop
 X-GNOME-Autostart-enabled=true
 `;
 

@@ -6,7 +6,7 @@ import { hasAutostart, setAutostart } from './autostart.ts';
 import { localPath } from './paths.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
-import { Memory } from './memory.ts';
+import { inherit, Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
 import { dropRects } from './shape.ts';
@@ -44,7 +44,10 @@ function run(): void {
   let big = false;
   let layout: Layout = { drop: { x: 0, y: 0 }, panel: { x: 0, y: 0 }, window: { x: 0, y: 0 } };
 
-  const memory = new Memory(join(app.getPath('userData'), 'memory.json'));
+  // Раніше плеєр звався інакше: забираємо пам'ять звідти.
+  const memoryPath = join(app.getPath('userData'), 'memory.json');
+  inherit(join(app.getPath('appData'), 'nx-player', 'memory.json'), memoryPath);
+  const memory = new Memory(memoryPath);
   const queue = new Queue();
   let opening = 0;
 
@@ -152,7 +155,7 @@ function run(): void {
   function openSettings(): void {
     if (panel) return panel.focus();
     const at = placeBeside(layout.drop, areaAt(layout.drop), memory.now.settings.size);
-    panel = sheet('settings', 'Налаштування NX Крапля', { ...at, width: PANEL_W, height: PANEL_H },
+    panel = sheet('settings', 'Налаштування Drop', { ...at, width: PANEL_W, height: PANEL_H },
       at.x < layout.drop.x ? 'right' : 'left'); // з якого боку крапля
     panel.on('closed', () => { panel = null; });
   }
@@ -181,7 +184,7 @@ function run(): void {
       menu.webContents.send('menu-open', menuState);
       return;
     }
-    menu = sheet('menu', 'Меню NX Крапля', bounds);
+    menu = sheet('menu', 'Меню Drop', bounds);
     menu.setSkipTaskbar(true);
     menu.on('blur', () => menu?.hide());
     menu.on('closed', () => { menu = null; });
@@ -213,7 +216,14 @@ function run(): void {
     panel?.show();
   });
   // Має сенс лише для встановленого плеєра, а не запущеного з теки з кодом.
-  const autostart = join(app.getPath('appData'), 'autostart', 'nx-player.desktop');
+  const autostart = join(app.getPath('appData'), 'autostart', 'drop.desktop');
+  const oldAutostart = join(app.getPath('appData'), 'autostart', 'nx-player.desktop');
+  if (app.isPackaged && hasAutostart(oldAutostart)) {
+    try {
+      setAutostart(autostart, process.env.APPIMAGE ?? process.execPath, true);
+      setAutostart(oldAutostart, '', false);
+    } catch { /* не вийшло — автозапуск можна ввімкнути в налаштуваннях */ }
+  }
   ipcMain.on('set-autostart', (_e, on: unknown) => {
     if (!app.isPackaged) return;
     try { setAutostart(autostart, process.env.APPIMAGE ?? process.execPath, !!on); } catch (e) {
@@ -321,7 +331,7 @@ function run(): void {
     layout = layoutDrop(drop, areaAt(drop), radius()); // екран могли від'єднати
     win = new BrowserWindow({
       x: layout.window.x - WINDOW_W / 2, y: layout.window.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
-      title: 'NX Крапля',
+      title: 'Drop',
       show: false, frame: false, transparent: true, hasShadow: false,
       resizable: false, maximizable: false, fullscreenable: false,
       webPreferences: {

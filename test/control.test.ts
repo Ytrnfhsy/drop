@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { desktopEntry, hasAutostart, setAutostart } from '../src/main/autostart.ts';
 import { localPath } from '../src/main/paths.ts';
-import { Memory, sanitize } from '../src/main/memory.ts';
+import { inherit, Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
@@ -163,9 +163,9 @@ test('меню розкривається від курсора вглиб ек�
 });
 
 test('автозапуск вмикається й вимикається', () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'nx-')), 'autostart', 'nx-player.desktop');
-  setAutostart(file, '/opt/nx-player/nx-player', true);
-  assert.ok(hasAutostart(file) && readFileSync(file, 'utf8').includes('Exec="/opt/nx-player/nx-player"\n'));
+  const file = join(mkdtempSync(join(tmpdir(), 'nx-')), 'autostart', 'drop.desktop');
+  setAutostart(file, '/opt/drop/drop', true);
+  assert.ok(hasAutostart(file) && readFileSync(file, 'utf8').includes('Exec="/opt/drop/drop"\n'));
   setAutostart(file, '', false);
   setAutostart(file, '', false);
   assert.ok(!hasAutostart(file));
@@ -175,4 +175,17 @@ test('автозапуск вмикається й вимикається', () =
 test('пісню можна відкрити і шляхом, і адресою з файлового менеджера', () => {
   assert.equal(localPath('file:///home/u/%D0%9F%D1%96%D1%81%D0%BD%D1%8F%20100%25.mp3', '/'), '/home/u/Пісня 100%.mp3');
   assert.equal(localPath('пісня.mp3', '/home/u'), '/home/u/пісня.mp3');
+});
+
+test('пам\'ять переходить від старої назви, але не затирає нову', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'drop-'));
+  const [old, own] = [join(dir, 'old.json'), join(dir, 'нова', 'memory.json')];
+  inherit(old, own);
+  assert.equal(new Memory(own).now.volume, 0.8);
+  writeFileSync(old, '{"volume":0.3}');
+  inherit(old, own);
+  assert.equal(new Memory(own).now.volume, 0.3);
+  writeFileSync(old, '{"volume":0.9}');
+  inherit(old, own);
+  assert.equal(new Memory(own).now.volume, 0.3);
 });
