@@ -1,37 +1,52 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="uk">
+<head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:">
 <title>Налаштування NX Крапля</title>
+<link rel="stylesheet" href="player.css">
 <style>
-:root{color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;padding:26px 28px;color:#eef7fa;font:15px/1.4 system-ui,sans-serif;background:linear-gradient(160deg,#123b49,#0a222c);min-height:100vh;user-select:none}
-h1{margin:0 0 18px;font-size:21px;font-weight:650}
-.row{margin-bottom:17px}
-.row>div{display:flex;justify-content:space-between;gap:12px}
-output{opacity:.75;font-variant-numeric:tabular-nums}
-small{display:block;font-size:13px;opacity:.72}
-input[type=range]{--at:0%;appearance:none;display:block;width:100%;height:24px;margin:0;background:none;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#7fd0e6 var(--at),rgb(255 255 255/.22) var(--at))}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgb(0 0 0/.45)}
-label.switch{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:9px 0;cursor:pointer}
-input[type=checkbox]{appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:rgb(255 255 255/.22);cursor:pointer;transition:background .15s}
-input[type=checkbox]::after{content:"";display:block;width:20px;height:20px;margin:3px;border-radius:50%;background:#fff;transition:transform .15s}
-input[type=checkbox]:checked{background:#3aa5c4}
-input[type=checkbox]:checked::after{transform:translateX(18px)}
-button{margin-top:14px;height:40px;padding:0 20px;border:1px solid rgb(255 255 255/.28);border-radius:20px;color:inherit;font:inherit;background:rgb(255 255 255/.1);cursor:pointer}
-button:hover{background:rgb(255 255 255/.2)}
-:focus-visible{outline:2px solid #fff;outline-offset:3px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
+/* Віконце розтікається з того боку, де крапля. */
+.player{position:fixed;inset:0;border-radius:44px;transform-origin:var(--from,100%) 92%;animation:pour .38s cubic-bezier(.2,1.25,.4,1)}
+.player.out{animation:pour .16s ease-in reverse forwards}
+@keyframes pour{from{opacity:0;transform:scale(.12);border-radius:230px}}
+@media(prefers-reduced-motion:reduce){.player,.player.out{animation:none}}
+.art{filter:blur(14px);inset:-34px}
+.shade{background:linear-gradient(rgb(4 20 28/.5),rgb(4 20 28/.72) 25%,rgb(4 20 28/.88))}
+/* Тягнути можна за будь-яке вільне місце. */
+.player{-webkit-app-region:drag}
+button,input,label{-webkit-app-region:no-drag}
+.top::before{content:"";width:40px}
+h1{left:26px;top:66px;margin:0;font-size:22px;font-weight:650;line-height:1.2}
+.sliders{left:26px;right:26px;top:110px;display:grid;gap:11px}
+.sliders>div>div{display:flex;justify-content:space-between}
+output{opacity:.75;font-size:13px;font-variant-numeric:tabular-nums}
+.keys{left:14px;right:14px;bottom:22px;display:grid;grid-template-columns:repeat(3,1fr)}
+.keys label{display:grid;justify-items:center;align-content:start;gap:7px;font-size:12.5px;line-height:1.25;text-align:center;cursor:pointer}
+.keys button{width:50px;height:50px}
 </style>
-<h1>Налаштування</h1>
-<div class="row"><div><label for="size">Розмір краплі</label><output for="size"></output></div><input id="size" type="range" step="0.05"></div>
-<div class="row"><div><label for="clarity">Прозорість</label><output for="clarity"></output></div><input id="clarity" type="range" step="0.05"></div>
-<div class="row"><div><label for="pulse">Сила пульсації</label><output for="pulse"></output></div><input id="pulse" type="range" step="0.05"></div>
-<div class="row"><div><label for="jumps">Стрибки маленьких крапель</label><output for="jumps"></output></div><input id="jumps" type="range" step="0.05"></div>
-<label class="switch"><span>Поверх усіх вікон</span><input id="pinned" type="checkbox"></label>
-<label class="switch"><span>Продовжувати останню пісню<small>Після запуску вона чекатиме на паузі</small></span><input id="resume" type="checkbox"></label>
-<button id="reset" type="button">Повернути звичайні</button>
+</head>
+<body>
+<main class="player">
+  <div class="art on"></div><div class="shade"></div>
+  <div class="top">
+    <div id="grip"></div>
+    <button id="close" aria-label="Закрити" title="Закрити"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+  <h1>Налаштування</h1>
+  <div class="sliders">
+    <div><div><label for="size">Розмір краплі</label><output for="size"></output></div><input id="size" type="range" step="0.05"></div>
+    <div><div><label for="clarity">Прозорість</label><output for="clarity"></output></div><input id="clarity" type="range" step="0.05"></div>
+    <div><div><label for="pulse">Сила пульсації</label><output for="pulse"></output></div><input id="pulse" type="range" step="0.05"></div>
+    <div><div><label for="jumps">Стрибки маленьких крапель</label><output for="jumps"></output></div><input id="jumps" type="range" step="0.05"></div>
+  </div>
+  <div class="keys">
+    <label><button id="pinned" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8M9 4v6l-3 4h12l-3-4V4M12 14v6"/></svg></button>Поверх усіх вікон</label>
+    <label title="Після запуску остання пісня чекатиме на паузі"><button id="resume" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3.5 2M4.5 9A8 8 0 1 1 4 13M4 4.5V9h4.5"/></svg></button>Продовжувати пісню</label>
+    <label><button id="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c3.5 4.2 5.5 7 5.5 9.8a5.5 5.5 0 0 1-11 0C6.5 11 8.5 8.2 12 4z"/></svg></button>Звичайні значення</label>
+  </div>
+</main>
 <script type="module" src="settings.js"></script>
+</body>
 </html>

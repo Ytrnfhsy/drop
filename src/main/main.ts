@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { RADIUS, WINDOW_H, WINDOW_W, type Place, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
-import { layoutDrop, layoutPanel, type Layout, type Point } from './place.ts';
+import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { layoutDrop, layoutPanel, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
 import { Memory } from './memory.ts';
 import { Queue } from './queue.ts';
@@ -136,26 +136,34 @@ function run(): void {
     win?.setSkipTaskbar(value); // звичайне вікно мусить бути в панелі, інакше його не знайти
   }
 
+  let look: Look | null = null;
+  ipcMain.on('look', (_e, next: Look) => {
+    look = next;
+    panel?.webContents.send('look', look);
+  });
+
   const radius = () => RADIUS * memory.now.settings.size;
 
   function openSettings(): void {
     if (panel) return panel.focus();
+    const at = placeBeside(layout.drop, areaAt(layout.drop));
     panel = new BrowserWindow({
-      width: 400, height: 510, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false,
-      title: 'Налаштування NX Крапля', backgroundColor: '#0f303c', autoHideMenuBar: true, show: false, alwaysOnTop: onTop,
+      ...at, width: PANEL_W, height: PANEL_H,
+      title: 'Налаштування NX Крапля', show: false, alwaysOnTop: onTop,
+      frame: false, transparent: true, hasShadow: false, resizable: false, maximizable: false, fullscreenable: false,
       webPreferences: { preload: join(__dirname, 'preload.cjs') },
     });
-    panel.removeMenu();
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     panel.webContents.on('will-navigate', (e) => e.preventDefault());
-    panel.once('ready-to-show', () => panel?.show());
     panel.on('closed', () => { panel = null; });
-    void panel.loadFile(join(__dirname, 'settings.html'));
+    void panel.loadFile(join(__dirname, 'settings.html'), { hash: at.x < layout.drop.x ? 'right' : 'left' }); // з якого боку крапля
   }
   ipcMain.on('open-settings', openSettings);
   ipcMain.on('settings-ready', () => {
     panel?.webContents.send('settings', memory.now.settings);
     panel?.webContents.send('pinned', onTop);
+    if (look) panel?.webContents.send('look', look);
+    panel?.show();
   });
   ipcMain.on('change-settings', (_e, raw: unknown) => {
     const settings = cleanSettings(raw);

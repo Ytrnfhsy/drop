@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { Memory, sanitize } from '../src/main/memory.ts';
-import { layoutDrop, layoutPanel } from '../src/main/place.ts';
+import { layoutDrop, layoutPanel, placeBeside } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
 import { Body } from '../src/renderer/body.ts';
@@ -138,5 +138,14 @@ test('найбільша крапля теж не виходить за вікн
     assert.ok(drop.x - radius >= 0 && drop.x + radius <= 1000 && drop.y - radius >= 30 && drop.y + radius <= 730);
     assert.ok(Math.abs(drop.x - middle.x) + radius * 1.4 <= WINDOW_W / 2 && Math.abs(drop.y - middle.y) + radius * 1.4 <= WINDOW_H / 2);
     assert.deepEqual(layoutDrop(layoutPanel(middle, area, radius).drop, area, radius).middle, layoutPanel(middle, area, radius).middle);
+  }
+});
+
+test('налаштування стають поруч із краплею й на екрані', () => {
+  const area = { x: 0, y: 30, width: 1000, height: 700 };
+  for (const [x, y] of [[42, 72], [958, 72], [42, 688], [958, 688], [430, 300], [500, 400]]) {
+    const at = placeBeside({ x, y }, area);
+    assert.ok(at.x >= 0 && at.x + 340 <= 1000 && at.y >= 30 && at.y + 460 <= 730, `${x},${y}: ${at.x},${at.y}`);
+    assert.ok(at.x + 340 < x - 50 || at.x > x + 50);
   }
 });

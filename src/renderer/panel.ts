@@ -1,5 +1,5 @@
 import { edgeAt, PANEL_CORNER, type QueueInfo } from '../shared.ts';
-import type { Rgb } from './palette.ts';
+import { accentOf, backdropOf, type Rgb } from './palette.ts';
 
 export interface Controls {
   toggle(): void;
@@ -16,7 +16,6 @@ export interface Controls {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const PLAY = 'M8 5l11 7-11 7z';
 const PAUSE = 'M7 5h3v14H7zM14 5h3v14h-3z';
-const css = (c: Rgb, k = 1) => `rgb(${c.map((v) => Math.round(v * k * 255)).join(' ')})`;
 
 function clock(seconds: number): string {
   if (!Number.isFinite(seconds)) return '0:00';
@@ -84,15 +83,11 @@ export function createPanel(controls: Controls) {
     setTrack(name: string, artist: string, art: Blob | null, tones: Rgb[]): void {
       $('name').textContent = name;
       $('artist').textContent = artist;
-      // Освітлений, щоб і на темних обкладинках читалося.
-      root.style.setProperty('--accent', `color-mix(in srgb, ${css(tones[0])} 60%, white)`);
+      root.style.setProperty('--accent', accentOf(tones));
       const old = artUrl;
       artUrl = art ? URL.createObjectURL(art) : '';
       shown = 1 - shown;
-      // Без обкладинки тло складається з кольорів самої краплі.
-      arts[shown].style.background = art
-        ? `center/cover url("${artUrl}")`
-        : `radial-gradient(circle at 25% 20%,${css(tones[2])},transparent 60%),linear-gradient(160deg,${css(tones[0])},${css(tones[1], 0.7)})`;
+      arts[shown].style.background = backdropOf(tones, artUrl);
       arts.forEach((a, i) => a.classList.toggle('on', i === shown));
       if (old) setTimeout(() => URL.revokeObjectURL(old), 800); // дочекатися переходу
     },

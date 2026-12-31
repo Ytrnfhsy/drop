@@ -2,8 +2,9 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src blob:">
 <title>NX Крапля</title>
+<link rel="stylesheet" href="player.css">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;outline:none;touch-action:none}
@@ -18,51 +19,30 @@ canvas{position:fixed;inset:0;width:100%;height:100%;outline:none;touch-action:n
 #title.long.run span{animation:run var(--time) linear infinite}
 @keyframes run{0%,15%{transform:none}100%{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){#title.long.run span{animation:none}}
-[hidden]{display:none!important}
-#panel{--accent:#7fd0e6;position:fixed;left:50%;top:50%;width:340px;height:460px;margin:-230px 0 0 -170px;overflow:hidden;opacity:0;
-  color:#fff;font:15px/1.35 system-ui,sans-serif;background:#0d2b36}
-#panel>*{position:absolute}
-.art{inset:-24px;background:center/cover;opacity:0;transition:opacity .5s}
-.art.on{opacity:1}
-.shade{inset:0;background:linear-gradient(rgb(4 20 28/.35),transparent 22%,transparent 38%,rgb(4 20 28/.82) 70%,rgb(4 20 28/.94))}
-#panel button{display:grid;place-items:center;padding:0;border:1px solid rgb(255 255 255/.28);border-radius:50%;color:#fff;background:rgb(255 255 255/.16);cursor:pointer;transition:background .15s,transform .15s}
-#panel button:hover{background:rgb(255 255 255/.32)}
-#panel button:active{transform:scale(.93)}
-#panel :focus-visible{outline:2px solid #fff;outline-offset:2px}
-#panel svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.top{left:20px;right:20px;top:18px;display:flex;justify-content:space-between;align-items:center}
-.top button+button{margin-left:8px}
-.top button{width:40px;height:40px;background:rgb(4 20 28/.45)}
-#panel button[aria-pressed=true]{color:#06222c;background:#fff}
-#grip{flex:1;height:40px;display:grid;place-items:center;cursor:grab;touch-action:none}
-#grip::after{content:"";transform:translateX(-24px);width:44px;height:5px;border-radius:3px;background:rgb(255 255 255/.7);box-shadow:0 0 4px rgb(0 0 0/.4)}
+#panel{position:fixed;left:50%;top:50%;width:340px;height:460px;margin:-230px 0 0 -170px;opacity:0}
+#panel #grip::after{transform:translateX(-24px)}
 .info{left:26px;right:26px;bottom:176px}
 #name{font-size:22px;font-weight:650;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 #artist{margin-top:3px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .time{left:26px;right:26px;bottom:132px;font-size:13px;font-variant-numeric:tabular-nums}
 .time div{display:flex;justify-content:space-between;opacity:.85}
-input[type=range]{--at:0%;appearance:none;display:block;width:100%;height:20px;margin:0;background:none;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--at),rgb(255 255 255/.3) var(--at))}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgb(0 0 0/.45)}
-input[type=range]:disabled{opacity:.45;cursor:default}
 .keys{left:24px;right:24px;bottom:54px;display:flex;justify-content:space-between;align-items:center}
-.keys button{width:44px;height:44px}
 .keys .mid{width:50px;height:50px}
-#panel #play{width:68px;height:68px;color:#06222c;background:#fff;border:0;transform:scale(var(--beat,1));transition:none}
+.player #play{width:68px;height:68px;color:#06222c;background:#fff;border:0;transform:scale(var(--beat,1));transition:none}
 #play svg{width:30px;height:30px;fill:currentColor}
 .volume{left:52px;right:52px;bottom:20px;display:flex;gap:10px;align-items:center}
 .volume svg{flex:none;opacity:.85}
 #list{left:16px;right:16px;top:70px;bottom:132px;margin:0;padding:8px;list-style:none;overflow-y:auto;border-radius:26px;background:rgb(4 20 28/.9);scrollbar-width:thin;scrollbar-color:rgb(255 255 255/.35) transparent}
 #list li{content-visibility:auto;contain-intrinsic-height:40px}
-#panel #list button{display:block;width:100%;height:40px;padding:0 14px;border:0;border-radius:20px;background:none;font:inherit;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#panel #list button:hover{background:rgb(255 255 255/.12)}
-#panel #list button[aria-current=true]{color:#06222c;background:var(--accent);font-weight:600}
+.player #list button{display:block;width:100%;height:40px;padding:0 14px;border:0;border-radius:20px;background:none;font:inherit;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player #list button:hover{background:rgb(255 255 255/.12)}
+.player #list button[aria-current=true]{color:#06222c;background:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
 <canvas id="drop" tabindex="0" role="button" aria-label="Пісню не відкрито"></canvas>
 <div id="title" aria-hidden="true"></div>
-<main id="panel" inert>
+<main id="panel" class="player" inert>
   <div class="art"></div><div class="art"></div><div class="shade"></div>
   <div class="top">
     <button id="pin" aria-label="Поверх усіх вікон" title="Поверх усіх вікон" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8M9 4v6l-3 4h12l-3-4V4M12 14v6"/></svg></button>

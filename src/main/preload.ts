@@ -4,6 +4,8 @@ import type { Bridge } from '../shared.ts';
 const bridge: Bridge = {
   onSettings: (cb) => { ipcRenderer.on('settings', (_e, settings) => cb(settings)); },
   changeSettings: (settings) => ipcRenderer.send('change-settings', settings),
+  shareLook: (look) => ipcRenderer.send('look', look),
+  onLook: (cb) => { ipcRenderer.on('look', (_e, look) => cb(look)); },
   openSettings: () => ipcRenderer.send('open-settings'),
   settingsReady: () => ipcRenderer.send('settings-ready'),
   onTrack: (cb) => { ipcRenderer.on('track', (_e, track) => cb(track)); },

@@ -3,6 +3,13 @@ export type Rgb = [number, number, number];
 /** Кольори води, коли обкладинки немає. */
 export const WATER: Rgb[] = [[0.72, 0.89, 0.95], [0.42, 0.7, 0.84], [0.88, 0.97, 1]];
 
+const css = (c: Rgb, k = 1) => `rgb(${c.map((v) => Math.round(v * k * 255)).join(' ')})`;
+/** Колір повзунків і виділень; освітлений, щоб читався й на темних обкладинках. */
+export const accentOf = (tones: Rgb[]) => `color-mix(in srgb, ${css(tones[0])} 60%, white)`;
+/** Тло програвача: обкладинка, а без неї — кольори самої краплі. */
+export const backdropOf = (tones: Rgb[], artUrl: string) => (artUrl ? `center/cover url("${artUrl}")`
+  : `radial-gradient(circle at 25% 20%,${css(tones[2])},transparent 60%),linear-gradient(160deg,${css(tones[0])},${css(tones[1], 0.7)})`);
+
 const MIN_LUMA = 0.32;
 const luma = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const spread = (c: Rgb) => Math.max(...c) - Math.min(...c);

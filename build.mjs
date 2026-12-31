@@ -11,5 +11,6 @@ await Promise.all([
     entryPoints: ['src/renderer/drop.ts', 'src/renderer/settings.ts'], outdir: 'dist',
   }),
   copyFile('src/renderer/index.html', 'dist/index.html'),
+  copyFile('src/renderer/player.css', 'dist/player.css'),
   copyFile('src/renderer/settings.html', 'dist/settings.html'),
 ]);

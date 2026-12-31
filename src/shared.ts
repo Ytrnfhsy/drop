@@ -52,6 +52,9 @@ export interface Track {
   paused: boolean;
 }
 
+/** Вигляд теперішньої пісні, щоб налаштування були в тих самих барвах. */
+export interface Look { art: Uint8Array<ArrayBuffer> | null; tones: [number, number, number][] }
+
 export interface QueueInfo { names: string[]; at: number }
 
 export interface PlayerState {
@@ -62,6 +65,8 @@ export interface PlayerState {
 export interface Bridge {
   onSettings(cb: (settings: Settings) => void): void;
   changeSettings(settings: Settings): void;
+  shareLook(look: Look): void;
+  onLook(cb: (look: Look) => void): void;
   /** Просить показати віконце налаштувань. */
   openSettings(): void;
   /** Віконце налаштувань готове отримати теперішні значення. */

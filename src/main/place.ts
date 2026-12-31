@@ -1,4 +1,5 @@
 import { PANEL_H, PANEL_W, RADIUS } from '../shared.ts';
+import { LIMITS } from '../settings.ts';
 import type { Rect } from './shape.ts';
 
 const SNAP = 18;
@@ -43,4 +44,15 @@ export function layoutPanel(wish: Point, area: Rect, radius = RADIUS): Layout {
     y: keep(wish.y, PANEL_H / 2, area.y, area.height, SNAP),
   };
   return { middle, drop: { x: middle.x, y: middle.y + PANEL_H / 2 - radius } };
+}
+
+const GAP = 30;
+/** Місце віконця налаштувань: збоку від краплі, щоб її було видно, поки вона міняється. */
+export function placeBeside(drop: Point, area: Rect): Point {
+  const reach = RADIUS * LIMITS.size[1] + GAP;
+  const left = drop.x - reach - PANEL_W;
+  return {
+    x: Math.round(left >= area.x + MARGIN ? left : drop.x + reach),
+    y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0) - PANEL_H / 2,
+  };
 }

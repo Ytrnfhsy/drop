@@ -315,6 +315,10 @@ async function calibrate(bytes: Uint8Array<ArrayBuffer>, target: Rhythm): Promis
   } catch { /* лишиться орієнтир, набраний під час гри */ }
 }
 
+async function shareLook(art: Blob | undefined, tones: Rgb[]): Promise<void> {
+  nx.shareLook({ art: art ? new Uint8Array(await art.arrayBuffer()) : null, tones });
+}
+
 let loading = 0;
 let songId = 0;
 async function load(track: Track): Promise<void> {
@@ -330,6 +334,7 @@ async function load(track: Track): Promise<void> {
   arts = [arts[1], info.picture ?? null];
   blend = 0;
   panel.setTrack(song, info.artist ?? '', info.art ?? null, targetTones);
+  void shareLook(info.art, targetTones);
   describeSong(song, info.artist ?? '', info.album ?? '', info.art ?? null);
   songId = 0; // до нового джерела місце ще належить старій пісні
   bands = new Bands();
@@ -562,6 +567,7 @@ nx.onVolume(setVolume);
 nx.onQueue(panel.setQueue);
 nx.onPinned(panel.setPinned);
 panel.setTrack('Пісню не відкрито', 'Перетягни сюди файл або папку', null, WATER);
+void shareLook(undefined, WATER);
 nx.onQueueEnd(stop);
 report();
 nx.ready();

@@ -1,9 +1,12 @@
 import { cleanSettings, DEFAULTS, LIMITS, type Settings } from '../settings.ts';
 import type { Bridge } from '../shared.ts';
+import { accentOf, backdropOf } from './palette.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
 const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
 const SLIDERS = Object.keys(LIMITS) as (keyof typeof LIMITS)[];
+const root = document.querySelector<HTMLElement>('.player')!;
+const press = (id: string, on: boolean) => $(id).setAttribute('aria-pressed', String(on));
 let now: Settings = DEFAULTS;
 
 function show(next: Settings): void {
@@ -17,7 +20,7 @@ function show(next: Settings): void {
     document.querySelector(`output[for=${key}]`)!.textContent = text;
     input.setAttribute('aria-valuetext', text);
   }
-  $('resume').checked = next.resume;
+  press('resume', next.resume);
 }
 
 function change(part: Partial<Settings>): void {
@@ -30,11 +33,26 @@ for (const key of SLIDERS) {
   [input.min, input.max] = LIMITS[key].map(String);
   input.oninput = () => change({ [key]: Number(input.value) });
 }
-$('resume').onchange = () => change({ resume: $('resume').checked });
-$('pinned').onchange = () => nx.setPinned($('pinned').checked);
+$('resume').onclick = () => change({ resume: !now.resume });
+$('pinned').onclick = () => nx.setPinned($('pinned').getAttribute('aria-pressed') !== 'true');
 $('reset').onclick = () => { change(DEFAULTS); nx.setPinned(true); };
-addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
 
+if (location.hash === '#left') root.style.setProperty('--from', '0%');
+
+function close(): void {
+  root.classList.add('out');
+  setTimeout(() => window.close(), 160);
+}
+$('close').onclick = close;
+addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+let artUrl = '';
+nx.onLook(({ art, tones }) => {
+  URL.revokeObjectURL(artUrl);
+  artUrl = art ? URL.createObjectURL(new Blob([art])) : '';
+  root.style.setProperty('--accent', accentOf(tones));
+  root.querySelector<HTMLElement>('.art')!.style.background = backdropOf(tones, artUrl);
+});
 nx.onSettings(show);
-nx.onPinned((pinned) => { $('pinned').checked = pinned; });
+nx.onPinned((pinned) => press('pinned', pinned));
 nx.settingsReady();
