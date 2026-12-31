@@ -4,7 +4,7 @@ import type { Hit } from './rhythm.ts';
 /** Маленькі краплі стоять, як стовпчики еквалайзера: ліворуч баси, праворуч високі. */
 export const DROPLETS = 5;
 /** Відхилення від вертикалі, радіани, і розмір: басова найбільша. */
-const TILT = [-0.8, -0.4, 0, 0.4, 0.8];
+const TILT = [-1.04, -0.5, 0, 0.48, 0.96];
 const SIZE = [7, 6, 5.5, 5, 4.5];
 
 /** Політ коротший за проміжок між ударами, тож крапля встигає на кожен такт. */
@@ -43,7 +43,7 @@ export class Spray {
     d.flying = true;
     d.x = host.x + cos * edge;
     d.y = host.y + sin * edge;
-    d.vx = cos * 22;
+    d.vx = cos * 48; // трохи розлітаються, щоб не злипатися
     d.vy = host.up * Math.sqrt(2 * GRAVITY * height);
     poke(angle, force);
   }

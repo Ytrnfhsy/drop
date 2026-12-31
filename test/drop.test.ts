@@ -124,13 +124,14 @@ test('маленька крапля відривається, лишається
       const pokes: number[] = [];
       const poke = (_a: number, f: number) => pokes.push(f);
       s.launch(i, 1, { ...HOST, up }, poke);
+      const start = s.drops[i].y * up;
       let far = 0;
       let frames = 0;
       while (!s.still && frames++ < 120) {
         s.step(1 / 60, { ...HOST, up }, poke);
         far = Math.max(far, s.drops[i].y * up);
       }
-      assert.ok(far > 36 + 18 && far < 36 + 40, `відрив ${i}: ${far}`);
+      assert.ok(far - start > 28 && far - start < 42, `підйом ${i}: ${far - start}`);
       assert.ok(far + s.drops[i].r < WINDOW_H / 2, `межа вікна ${i}: ${far}`);
       assert.ok(frames > 12 && frames < 26, `політ ${i}: ${frames} кадрів`);
       assert.ok(pokes.length === 2 && pokes[0] > 0 && pokes[1] < 0);

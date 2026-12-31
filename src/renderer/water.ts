@@ -38,16 +38,17 @@ void main(){
   vec2 e=p/uHalf; // розтягнута крапля освітлена так само, як кругла
   e=dist>0.?normalize(e)*min(dist/edge,1.):vec2(0.);
 
-  // М'яке об'єднання: поруч поверхні тягнуться одна до одної й зливаються.
-  float field=dist-edge;
+  // Кожна маленька крапля тягнеться шийкою до великої, але не до сусідніх.
+  float host=dist-edge,field=host;
+  vec2 hostE=e;
   for(int i=0;i<${DROPLETS};i++){
     vec3 b=uDrops[i];
     if(b.z<=0.)continue;
     vec2 m=(p-b.xy)/b.z;
     float own=length(p-b.xy)-b.z;
-    float h=clamp(.5+.5*(field-own)/uNeck,0.,1.);
-    field=mix(field,own,h)-uNeck*h*(1.-h);
-    e=mix(e,m/max(length(m),1.),h);
+    float h=clamp(.5+.5*(host-own)/uNeck,0.,1.);
+    float joined=mix(host,own,h)-uNeck*h*(1.-h);
+    if(joined<field){field=joined;e=mix(hostE,m/max(length(m),1.),h);}
   }
   float gap=-field;
   float cover=clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),.5)+.5,0.,1.);
