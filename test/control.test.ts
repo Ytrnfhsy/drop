@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { desktopEntry, hasAutostart, setAutostart } from '../src/main/autostart.ts';
+import { localPath } from '../src/main/paths.ts';
 import { Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
@@ -169,4 +170,9 @@ test('автозапуск вмикається й вимикається', () =
   setAutostart(file, '', false);
   assert.ok(!hasAutostart(file));
   assert.ok(desktopEntry('/дім/мої $програми/100%.AppImage').includes('Exec="/дім/мої \\\\$програми/100%%.AppImage"'));
+});
+
+test('пісню можна відкрити і шляхом, і адресою з файлового менеджера', () => {
+  assert.equal(localPath('file:///home/u/%D0%9F%D1%96%D1%81%D0%BD%D1%8F%20100%25.mp3', '/'), '/home/u/Пісня 100%.mp3');
+  assert.equal(localPath('пісня.mp3', '/home/u'), '/home/u/пісня.mp3');
 });

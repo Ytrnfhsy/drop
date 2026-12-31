@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
 import { hasAutostart, setAutostart } from './autostart.ts';
+import { localPath } from './paths.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
 import { Memory } from './memory.ts';
@@ -50,7 +51,7 @@ function run(): void {
   /** Файли й папки з командного рядка, без ключів Electron і самої програми. */
   const pathArgs = (argv: string[], cwd: string): string[] => argv.slice(1)
     .filter((a) => !a.startsWith('-'))
-    .map((a) => resolve(cwd, a))
+    .map((a) => localPath(a, cwd))
     .filter((p) => p !== app.getAppPath());
 
   async function list(folder: string, recursive: boolean): Promise<string[]> {
@@ -150,7 +151,7 @@ function run(): void {
 
   function openSettings(): void {
     if (panel) return panel.focus();
-    const at = placeBeside(layout.drop, areaAt(layout.drop));
+    const at = placeBeside(layout.drop, areaAt(layout.drop), memory.now.settings.size);
     panel = sheet('settings', 'Налаштування NX Крапля', { ...at, width: PANEL_W, height: PANEL_H },
       at.x < layout.drop.x ? 'right' : 'left'); // з якого боку крапля
     panel.on('closed', () => { panel = null; });

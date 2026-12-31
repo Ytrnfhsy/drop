@@ -1,5 +1,4 @@
-import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W } from '../shared.ts';
-import { LIMITS } from '../settings.ts';
+import { OPEN_X, PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W } from '../shared.ts';
 import type { Rect } from './shape.ts';
 
 const SNAP = 18;
@@ -63,13 +62,15 @@ export function layoutPanel(wish: Point, area: Rect, radius = RADIUS): Layout {
   return { panel, drop: { x: panel.x, y }, window: windowFor(panel, area) };
 }
 
-const GAP = 30;
-/** Місце віконця налаштувань: збоку від краплі, щоб її було видно, поки вона міняється. */
-export function placeBeside(drop: Point, area: Rect): Point {
-  const reach = RADIUS * LIMITS.size[1] + GAP;
-  const left = drop.x - reach - PANEL_W;
+/** Місце віконця налаштувань: збоку від краплі, так щоб і розкрита під курсором крапля його не торкалась. */
+export function placeBeside(drop: Point, area: Rect, size = 1): Point {
+  const half = OPEN_X * size + 16;
+  // Біля краю екрана крапля розкривається всередину, тож з того боку займає більше.
+  const toLeft = half + Math.max(0, half - (area.x + area.width - drop.x));
+  const toRight = half + Math.max(0, half - (drop.x - area.x));
+  const left = drop.x - toLeft - PANEL_W;
   return {
-    x: Math.round(left >= area.x ? left : drop.x + reach),
+    x: Math.round(left >= area.x ? left : drop.x + toRight),
     y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0) - PANEL_H / 2,
   };
 }

@@ -46,7 +46,7 @@
     "linux": {
       "executableName": "nx-player",
       "icon": "build/icon.png",
-      "category": "AudioVideo",
+      "category": "AudioVideo;Audio;Player",
       "synopsis": "Аудіоплеєр-крапля",
       "maintainer": "ytrnfhsy <ytrnfhsy@users.noreply.github.com>",
       "mimeTypes": [
@@ -63,10 +63,15 @@
           "Name": "NX Крапля",
           "GenericName": "Аудіоплеєр",
           "Comment": "Крапля води, що пульсує від музики",
-          "Categories": "AudioVideo;Audio;Player;",
           "Keywords": "музика;плеєр;music;player;"
         }
       }
+    },
+    "rpm": {
+      "fpm": [
+        "--rpm-compression",
+        "gzip"
+      ]
     }
   }
 }
