@@ -82,9 +82,12 @@ export class Contour {
   }
 }
 
+/** Відхилення контуру в напрямку `angle`, частка піввисоти. */
+export const outlineAt = (outline: Float32Array, angle: number): number =>
+  outline[Math.round(((angle / (Math.PI * 2) + 1) % 1) * NODES) % NODES];
+
 /** Чи лежить точка (відносно центра краплі) всередині контуру. */
 export function contains(outline: Float32Array, x: number, y: number, hx: number, hy: number, unit = hy): boolean {
-  const i = Math.round(((Math.atan2(y, x) / (Math.PI * 2) + 1) % 1) * NODES) % NODES;
   const d = Math.hypot(x, y);
-  return d === 0 || d <= edgeAt(x / d, y / d, hx, hy) + unit * outline[i];
+  return d === 0 || d <= edgeAt(x / d, y / d, hx, hy) + unit * outlineAt(outline, Math.atan2(y, x));
 }

@@ -115,7 +115,7 @@ test('розкрита форма ширша й зсувається разом 
   assert.ok(!hit(50, 100) && !hit(212, 100) && !hit(58, 62));
 });
 
-const HOST: Host = { x: 0, y: 0, hx: 36, hy: 36, up: -1 };
+const HOST: Host = { hx: 36, hy: 36, up: -1, swell: () => 0 };
 
 test('маленька крапля відривається, лишається у вікні й зливається назад', () => {
   for (const up of [-1, 1] as const) {
@@ -131,7 +131,7 @@ test('маленька крапля відривається, лишається
         s.step(1 / 60, { ...HOST, up }, poke);
         far = Math.max(far, s.drops[i].y * up);
       }
-      assert.ok(far - start > 28 && far - start < 42, `підйом ${i}: ${far - start}`);
+      assert.ok(far - start > 34 && far - start < 46, `підйом ${i}: ${far - start}`);
       assert.ok(far + s.drops[i].r < DROP_H / 2, `межа вікна ${i}: ${far}`);
       assert.ok(frames > 12 && frames < 26, `політ ${i}: ${frames} кадрів`);
       assert.ok(pokes.length === 2 && pokes[0] > 0 && pokes[1] < 0);
@@ -195,10 +195,19 @@ test('орієнтир гучності не залежить від одног�
   assert.equal(loudReference([new Float32Array(3)], 8000), 0);
 });
 
-test('крапля повертається, навіть якщо велика відскочила', () => {
+test('роздута велика крапля не ховає маленькі під собою', () => {
   const s = new Spray();
-  s.launch(4, 1, HOST, () => {});
-  for (let i = 0; i < 90; i++) s.step(1 / 60, { ...HOST, x: -60 }, () => {});
+  const swollen = { ...HOST, swell: () => 11 };
+  s.launch(2, 0.9, swollen, () => {});
+  let gap = 0;
+  while (!s.still) { s.step(1 / 60, swollen, () => {}); gap = Math.max(gap, -s.drops[2].y - s.drops[2].r - 47); }
+  assert.ok(gap > 15, `просвіт ${gap}`);
+});
+
+test('крапля повертається, навіть якщо велика згорнулась', () => {
+  const s = new Spray();
+  s.launch(4, 1, { ...HOST, hx: 76, hy: 42 }, () => {});
+  for (let i = 0; i < 90; i++) s.step(1 / 60, HOST, () => {});
   assert.ok(s.still);
 });
 

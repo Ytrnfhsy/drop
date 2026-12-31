@@ -20,7 +20,7 @@ uniform float uDull;     // 1 — зупинено, колір зблід
 uniform float uClear;    // 1 — прозора вода без обкладинки
 uniform vec3 uTone[3];
 uniform float uOffset[${NODES}];
-uniform vec3 uDrops[${DROPLETS}]; // маленькі краплі: центр і радіус; 0 — немає
+uniform vec3 uDrops[${DROPLETS}]; // маленькі краплі: місце від центра великої та радіус; 0 — немає
 uniform float uNeck;     // товщина водяної шийки, фізичні пікселі
 out vec4 color;
 
@@ -102,6 +102,7 @@ export interface Scene {
   clear: number;
   tones: Rgb[];
   outline: Float32Array;
+  /** Координати від центра великої краплі, не від середини вікна. */
   drops: Droplet[];
   /** Ділянка вікна, де є що малювати: середина й півосі. Решта лишається прозорою. */
   area: { x: number; y: number; hx: number; hy: number };

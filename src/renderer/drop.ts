@@ -5,7 +5,7 @@ import {
 } from '../shared.ts';
 import { Bands, MAX_DB, MIN_DB, SILENCE, type Levels } from './bands.ts';
 import { Body, Spring } from './body.ts';
-import { contains, Contour, NODES } from './contour.ts';
+import { contains, Contour, outlineAt } from './contour.ts';
 import { Gesture, HOLD_MS, type Action, type Direction } from './gesture.ts';
 import { createPanel } from './panel.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
@@ -152,7 +152,7 @@ function tick(now: number): void {
     // У розкритому вікні край рівний, а поки воно розтікається — хвилюється, як вода.
     outline = outline.map((o) => o * (1 - spread));
     panel.draw(smooth(0.2, 0.7, spread), x, y, shape.hx, shape.hy, shape.round, spread ** 4,
-      (a) => unit * outline[Math.round((a / (Math.PI * 2)) * NODES) % NODES]);
+      (a) => unit * outlineAt(outline, a));
     panel.setBeat(1 + 0.012 * Math.max(0, -body.y.value));
   }
   // Під розкритим вікном вода порожня.
@@ -193,8 +193,9 @@ const scaled = (l: Levels, k: number): Levels =>
 /** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
 function host(): Host {
   return {
-    ...center(), hx: hx.value * body.size.value, hy: hy.value * body.size.value,
-    up: place && place.top < RADIUS + MAX_HEIGHT + 20 ? 1 : -1,
+    hx: hx.value * body.size.value, hy: hy.value * body.size.value,
+    swell: (angle) => hy.value * body.size.value * outlineAt(outline, angle),
+    up: place && place.top < RADIUS + MAX_HEIGHT + 34 ? 1 : -1,
   };
 }
 
@@ -205,11 +206,12 @@ const lanes: (Column | null)[] = spray.drops.map(() => null);
 /** Смуга відкривається на весь політ одразу, щоб не міняти форму вікна щокадру. */
 function columns(): Column[] {
   const { up } = host();
+  const { x } = center();
   spray.drops.forEach((d, i) => {
     const pad = d.r + 12;
     if (!d.flying) lanes[i] = null;
     else {
-      lanes[i] ??= { x: Math.round(d.x - pad), y: (place?.y ?? 0) - (up < 0 ? DROP_H / 2 : 0), width: 2 * pad, height: DROP_H / 2 };
+      lanes[i] ??= { x: Math.round(x + d.x - pad), y: (place?.y ?? 0) - (up < 0 ? DROP_H / 2 : 0), width: 2 * pad, height: DROP_H / 2 };
     }
   });
   return lanes.filter((l) => l !== null);

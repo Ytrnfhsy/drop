@@ -83,7 +83,7 @@ function median(values: number[]): number {
 }
 
 /**
- * Гучність гучних місць пісні: 95-й відсоток від сили коротких відрізків.
+ * Гучність гучних місць пісні: 80-й відсоток від сили коротких відрізків.
  * Поодинокий сплеск не робить решту пісні «тихою».
  */
 export function loudReference(channels: Float32Array[], sampleRate: number): number {
@@ -95,7 +95,7 @@ export function loudReference(channels: Float32Array[], sampleRate: number): num
     parts.push(Math.sqrt(sum / size / channels.length));
   }
   parts.sort((a, b) => a - b);
-  return parts[Math.floor(parts.length * 0.95)] ?? 0;
+  return parts[Math.floor(parts.length * 0.8)] ?? 0;
 }
 
 export function rmsOf(wave: Float32Array): number {
