@@ -38,10 +38,16 @@ export interface Column { x: number; y: number; width: number; height: number }
 export interface Place { x: number; y: number; left: number; right: number; top: number }
 
 export interface Track {
+  /** Номер відкриття: за ним видно, про яку пісню прийшло повідомлення. */
+  id: number;
   name: string;
   bytes: Uint8Array<ArrayBuffer>;
   /** Обкладинка з файлу поруч, як-от cover.jpg. */
   art?: Uint8Array<ArrayBuffer>;
+  /** Звідки почати. */
+  seconds: number;
+  /** Чекати на паузі, а не грати одразу. */
+  paused: boolean;
 }
 
 export interface QueueInfo { names: string[]; at: number }
@@ -74,5 +80,10 @@ export interface Bridge {
   moveStart(): void;
   moveBy(dx: number, dy: number): void;
   setState(state: PlayerState): void;
+  /** Гучність із минулого запуску. */
+  onVolume(cb: (volume: number) => void): void;
+  /** Просить запам'ятати місце в пісні та гучність. */
+  rememberPlace(id: number, seconds: number): void;
+  rememberVolume(volume: number): void;
   menu(): void;
 }

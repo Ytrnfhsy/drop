@@ -21,6 +21,9 @@ const bridge: Bridge = {
   onPlace: (cb) => { ipcRenderer.on('place', (_e, place) => cb(place)); },
   moveStart: () => ipcRenderer.send('move-start'),
   moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy),
+  onVolume: (cb) => { ipcRenderer.on('volume', (_e, volume) => cb(volume)); },
+  rememberPlace: (id, seconds) => ipcRenderer.send('remember-place', id, seconds),
+  rememberVolume: (volume) => ipcRenderer.send('remember-volume', volume),
   setState: (state) => ipcRenderer.send('state', state),
   menu: () => ipcRenderer.send('menu'),
 };

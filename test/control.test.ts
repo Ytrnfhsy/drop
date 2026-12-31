@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
@@ -96,4 +100,26 @@ test('на удар крапля підстрибує й повертаєтьс�
   }
   assert.ok(top < -4 && top > -12, `стрибок ${top}`);
   assert.ok(body.still);
+});
+
+test('пам\'ять переживає перезапуск і зіпсований файл', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'nx-')), 'тека', 'memory.json');
+  const first = new Memory(path);
+  assert.equal(first.now.volume, 0.8);
+  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 } });
+  first.flush();
+  assert.deepEqual(new Memory(path).now, first.now);
+
+  const before = readFileSync(path, 'utf8');
+  first.set({ seconds: 12.5 }); // нічого нового — нічого писати
+  writeFileSync(path, 'не json');
+  first.flush();
+  assert.equal(readFileSync(path, 'utf8'), 'не json');
+  assert.notEqual(before, 'не json');
+  assert.deepEqual(new Memory(path).now, sanitize(null));
+});
+
+test('дивні значення в пам\'яті замінюються звичайними', () => {
+  const m = sanitize({ opened: ['/а', 5], current: 1, seconds: -3, volume: 7, pinned: 'так', drop: { x: 'ні', y: 1 } });
+  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null });
 });

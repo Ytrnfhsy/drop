@@ -13,6 +13,7 @@ import { loudReference, Rhythm, rmsOf } from './rhythm.ts';
 import { createSign, type Sign } from './sign.ts';
 import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
+import { connectSystem, describeSong } from './system.ts';
 import { createWater } from './water.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
@@ -267,11 +268,11 @@ function collapse(): void {
 const meaning = (d: Direction | null): Direction | null => (big && d === 'expand' ? null : d);
 
 // --- пісня ---
-interface Info { name?: string; artist?: string; tones?: Rgb[]; art?: Blob }
+interface Info { name?: string; artist?: string; album?: string; tones?: Rgb[]; art?: Blob }
 
 async function readInfo(bytes: Uint8Array, nearby?: Uint8Array<ArrayBuffer>): Promise<Info> {
   const common = await parseBuffer(bytes, undefined, { duration: false }).then((m) => m.common, () => undefined);
-  const about = { name: common?.title, artist: common?.artist };
+  const about = { name: common?.title, artist: common?.artist, album: common?.album };
   const cover = selectCover(common?.picture);
   const art = cover ? new Blob([new Uint8Array(cover.data)], { type: cover.format }) : nearby && new Blob([nearby]);
   if (!art) return about;
@@ -299,7 +300,9 @@ async function calibrate(bytes: Uint8Array<ArrayBuffer>, target: Rhythm): Promis
 }
 
 let loading = 0;
-async function load({ name, bytes, art }: Track): Promise<void> {
+let songId = 0;
+async function load(track: Track): Promise<void> {
+  const { name, bytes, art, seconds, paused } = track;
   const id = ++loading;
   const info = await readInfo(bytes, art);
   if (id !== loading) return; // поки читали теги, відкрили іншу пісню
@@ -309,13 +312,26 @@ async function load({ name, bytes, art }: Track): Promise<void> {
   targetTones = info.tones ?? WATER;
   targetClear = info.tones ? 0 : 1;
   panel.setTrack(song, info.artist ?? '', info.art ?? null, targetTones);
+  describeSong(song, info.artist ?? '', info.album ?? '', info.art ?? null);
+  songId = 0; // до нового джерела місце ще належить старій пісні
   bands = new Bands();
   rhythm = new Rhythm();
   void calibrate(bytes, rhythm);
   spray = new Spray();
   URL.revokeObjectURL(audio.src);
   audio.src = URL.createObjectURL(new Blob([bytes]));
-  await play();
+  audio.currentTime = seconds;
+  songId = track.id;
+  if (!paused) return play();
+  // Система не бачить програвача, що ще не грав, і медіаклавіші його не розбудять.
+  // Тож на мить запускаємо пісню, поки звуковий тракт спить: цього не чути.
+  await context.suspend();
+  await audio.play().catch(() => { /* пошкоджений файл покаже помилку, коли його захочуть слухати */ });
+  if (id !== loading) return;
+  audio.pause();
+  audio.currentTime = seconds;
+  stopped = seconds === 0;
+  report();
 }
 
 async function play(): Promise<void> {
@@ -349,19 +365,31 @@ function run(action: Action): void {
   else if (action === 'expand' && !big) open();
 }
 
+function seek(seconds: number): void {
+  audio.currentTime = seconds;
+  if (stopped && seconds > 0) { stopped = false; report(); }
+}
+
 const panel = createPanel({
   toggle, stop, collapse,
   step: (delta) => nx.step(delta, false),
-  seek: (seconds) => {
-    audio.currentTime = seconds;
-    if (stopped && seconds > 0) { stopped = false; report(); }
-  },
-  volume: setVolume,
+  seek,
+  volume: (value) => { setVolume(value); nx.rememberVolume(volume); },
   jump: (index) => nx.jump(index),
   pin: (pinned) => nx.setPinned(pinned),
 });
 const showTime = () => panel.setTime(audio.currentTime, audio.duration);
 for (const event of ['timeupdate', 'durationchange', 'seeked', 'emptied']) audio.addEventListener(event, showTime);
+
+connectSystem({
+  play: () => { if (audio.src) void play(); },
+  pause: () => audio.pause(),
+  stop,
+  step: (delta) => nx.step(delta, false),
+  seek,
+});
+const rememberPlace = () => { if (songId) nx.rememberPlace(songId, audio.currentTime); };
+for (const event of ['timeupdate', 'pause', 'seeked']) audio.addEventListener(event, rememberPlace);
 
 function setVolume(value: number): void {
   volume = Math.min(1, Math.max(0, value));
@@ -373,6 +401,7 @@ setVolume(volume);
 
 function changeVolume(delta: number): void {
   setVolume(volume + delta);
+  nx.rememberVolume(volume);
   volumeShownAt = performance.now();
   wake();
 }
@@ -509,6 +538,7 @@ nx.onPlace((next) => { place = next; wake(); });
 label.set('Перетягни сюди пісню');
 nx.onTrack((track) => void load(track));
 nx.onToggle(toggle);
+nx.onVolume(setVolume);
 nx.onQueue(panel.setQueue);
 nx.onPinned(panel.setPinned);
 panel.setTrack('Пісню не відкрито', 'Перетягни сюди файл або папку', null, WATER);

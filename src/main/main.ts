@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { RADIUS, WINDOW_H, WINDOW_W, type Place, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
 import { layoutDrop, layoutPanel, type Layout, type Point } from './place.ts';
+import { Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
 import { dropRects } from './shape.ts';
@@ -34,6 +35,7 @@ function run(): void {
   let big = false;
   let layout: Layout = { drop: { x: 0, y: 0 }, middle: { x: 0, y: 0 } };
 
+  const memory = new Memory(join(app.getPath('userData'), 'memory.json'));
   const queue = new Queue();
   let opening = 0;
 
@@ -56,11 +58,12 @@ function run(): void {
     } catch { return undefined; }
   }
 
-  async function send(path: string): Promise<void> {
+  async function send(path: string, seconds = 0, paused = false): Promise<void> {
     const id = ++opening;
     const [bytes, art] = await Promise.all([readFile(path), folderArt(dirname(path))]);
     if (id !== opening) return; // поки читали, могли погортати далі
-    const track: Track = { name: basename(path), bytes: new Uint8Array(bytes), art };
+    memory.set({ current: path, seconds });
+    const track: Track = { id, name: basename(path), bytes: new Uint8Array(bytes), art, seconds, paused };
     win?.webContents.send('track', track);
     const { names, at } = queue.info;
     const info: QueueInfo = { names: names.map((p) => basename(p, extname(p))), at };
@@ -68,19 +71,33 @@ function run(): void {
   }
 
   /** Одна пісня бере в чергу всю свою папку, кілька файлів чи папка — лише себе. */
+  async function collect(paths: string[]): Promise<string[]> {
+    if (paths.length === 1 && !(await stat(paths[0])).isDirectory()) {
+      const siblings = await list(dirname(paths[0]), false).catch((): string[] => []);
+      return siblings.includes(paths[0]) ? siblings : paths;
+    }
+    const found = await Promise.all(paths.map(async (p) =>
+      (await stat(p)).isDirectory() ? list(p, true) : isAudio(p) ? [p] : []));
+    if (!found.flat().length) throw new Error('Тут немає музики, яку я вмію грати.');
+    return found.flat();
+  }
+
+  /** Продовжує з місця, на якому зупинились минулого разу. */
+  async function resume(paused: boolean): Promise<void> {
+    const { opened, current, seconds } = memory.now;
+    const songs = await collect(opened);
+    const first = queue.set(songs, current);
+    if (first) await send(first, first === current ? seconds : 0, paused); // пісню могли видалити
+  }
+
   async function open(paths: string[]): Promise<void> {
     try {
-      let first: string | undefined;
-      if (paths.length === 1 && !(await stat(paths[0])).isDirectory()) {
-        const siblings = await list(dirname(paths[0]), false).catch((): string[] => []);
-        first = queue.set(siblings.includes(paths[0]) ? siblings : paths, paths[0]);
-      } else {
-        const found = await Promise.all(paths.map(async (p) =>
-          (await stat(p)).isDirectory() ? list(p, true) : isAudio(p) ? [p] : []));
-        if (!found.flat().length) throw new Error('Тут немає музики, яку я вмію грати.');
-        first = queue.set(found.flat());
+      const songs = await collect(paths);
+      const first = queue.set(songs, paths.length === 1 && songs.includes(paths[0]) ? paths[0] : songs[0]);
+      if (first) {
+        await send(first);
+        memory.set({ opened: paths });
       }
-      if (first) await send(first);
     } catch (e) {
       dialog.showErrorBox('Не вдалося відкрити', `${paths.join('\n')}\n${(e as Error).message}`);
     }
@@ -107,6 +124,7 @@ function run(): void {
 
   function setOnTop(value: boolean): void {
     onTop = value;
+    memory.set({ pinned: value });
     win?.setAlwaysOnTop(value);
     win?.setVisibleOnAllWorkspaces(value);
     win?.webContents.send('pinned', value);
@@ -128,6 +146,7 @@ function run(): void {
   /** Ставить вікно й каже сторінці, де в ньому тепер крапля. */
   function arrange(next: Layout): void {
     layout = next;
+    memory.set({ drop: next.drop });
     const { drop, middle } = next;
     const a = areaAt(drop);
     const place: Place = {
@@ -144,6 +163,13 @@ function run(): void {
     win?.showInactive();
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', () => memory.flush());
+
+  ipcMain.on('remember-place', (_e, id: number, seconds: number) => {
+    // Поки нова пісня відкривається, стара ще догравала: її місце вже не потрібне.
+    if (id === opening && Number.isFinite(seconds)) memory.set({ seconds });
+  });
+  ipcMain.on('remember-volume', (_e, volume: number) => { if (Number.isFinite(volume)) memory.set({ volume }); });
 
   ipcMain.on('reach', (_e, reach: Reach) => {
     if ([reach?.hx, reach?.hy, reach?.x, reach?.y].every(Number.isFinite) && Array.isArray(reach.columns) && reach.hx > 8 && reach.hy > 8) setReach(reach);
@@ -172,7 +198,13 @@ function run(): void {
   ipcMain.on('state', (_e, next: PlayerState) => { state = next; });
   ipcMain.on('ready', () => {
     const paths = pathArgs(process.argv, process.cwd());
-    if (paths.length) void open(paths);
+    const { opened } = memory.now;
+    win?.webContents.send('volume', memory.now.volume);
+    // Та сама папка, що й минулого разу, грає далі, а не спочатку.
+    const again = paths.length > 0 && paths.join('\n') === opened.join('\n') && !isAudio(paths[0]);
+    if (again) void resume(false).catch(() => open(paths));
+    else if (paths.length) void open(paths);
+    else if (opened.length) void resume(true).catch(() => { /* папку прибрали чи диск не під'єднано */ });
   });
   ipcMain.on('menu', () => {
     Menu.buildFromTemplate([
@@ -189,7 +221,8 @@ function run(): void {
   void app.whenReady().then(async () => {
     const { workArea: a } = screen.getPrimaryDisplay();
     const inset = RADIUS + EDGE;
-    layout = layoutDrop({ x: a.x + a.width - inset, y: a.y + a.height - inset }, a);
+    const drop = memory.now.drop ?? { x: a.x + a.width - inset, y: a.y + a.height - inset };
+    layout = layoutDrop(drop, areaAt(drop)); // екран могли від'єднати
     win = new BrowserWindow({
       x: layout.middle.x - WINDOW_W / 2, y: layout.middle.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
       title: 'NX Крапля',
@@ -209,7 +242,7 @@ function run(): void {
     const refresh = () => arrange(layoutDrop(layout.drop, areaAt(layout.drop)));
     screen.on('display-metrics-changed', refresh);
     screen.on('display-removed', refresh);
-    setOnTop(true);
+    setOnTop(memory.now.pinned);
     win.showInactive(); // не забираємо фокус у поточної програми
     // Менеджер вікон під час появи втискає все вікно в екран разом із прозорими
     // полями. Щойно воно з'явилося, ставимо на справжнє місце.
