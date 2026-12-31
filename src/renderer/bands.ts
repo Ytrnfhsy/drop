@@ -14,30 +14,40 @@ const FLOOR = 0.012;
 /** Байти спектра — децибели (−100…−30); переводимо в амплітуду, щоб спад після удару було видно. */
 const AMPLITUDE = Float32Array.from({ length: 256 }, (_, v) => (v ? 10 ** (((v / 255) * 70 - 70) / 20) : 0));
 
+/** Середня амплітуда спектра (байти AnalyserNode) між двома частотами. */
+export function average(spectrum: Uint8Array, sampleRate: number, low: number, high: number): number {
+  const hz = sampleRate / 2 / spectrum.length;
+  const from = Math.max(1, Math.round(low / hz));
+  const to = Math.min(spectrum.length - 1, Math.max(from, Math.round(high / hz)));
+  let sum = 0;
+  for (let i = from; i <= to; i++) sum += AMPLITUDE[spectrum[i]];
+  return sum / (to - from + 1);
+}
+
 /**
- * Перетворює спектр (байти AnalyserNode) на силу чотирьох смуг.
- * Кожна смуга міряється між власними недавніми найтихішим і найгучнішим
- * рівнями, тому й тиха, й гучна пісня рухають краплю однаково виразно.
+ * Міряє рівень між власними недавніми найтихішим і найгучнішим значеннями,
+ * тому й тиха, й гучна пісня рухають краплю однаково виразно.
  */
+export class Meter {
+  private peak = 0;
+  private trough = 0;
+
+  read(now: number, dt: number): number {
+    this.peak = Math.max(FLOOR, now, this.peak * Math.exp(-dt / 4));
+    this.trough = Math.min(now, this.trough + (now - this.trough) * (1 - Math.exp(-dt / 2)));
+    // Рівний гул не має смикати краплю, тому розмах не вужчий за третину піка.
+    const hit = (now - this.trough) / Math.max(this.peak - this.trough, this.peak / 3);
+    return Math.min(1, 0.1 * (now / this.peak) + 0.95 * hit ** 1.3);
+  }
+}
+
+/** Сила чотирьох смуг, що деформують велику краплю. */
 export class Bands {
-  private readonly peak: Levels = { ...SILENCE };
-  private readonly trough: Levels = { ...SILENCE };
+  private readonly meters = KEYS.map(() => new Meter());
 
   read(spectrum: Uint8Array, sampleRate: number, dt: number): Levels {
-    const hz = sampleRate / 2 / spectrum.length;
     const out = { ...SILENCE };
-    for (const k of KEYS) {
-      const from = Math.max(1, Math.round(RANGES[k][0] / hz));
-      const to = Math.min(spectrum.length - 1, Math.max(from, Math.round(RANGES[k][1] / hz)));
-      let sum = 0;
-      for (let i = from; i <= to; i++) sum += AMPLITUDE[spectrum[i]];
-      const now = sum / (to - from + 1);
-      const peak = this.peak[k] = Math.max(FLOOR, now, this.peak[k] * Math.exp(-dt / 4));
-      const trough = this.trough[k] = Math.min(now, this.trough[k] + (now - this.trough[k]) * (1 - Math.exp(-dt / 2)));
-      // Рівний гул не має смикати краплю, тому розмах не вужчий за третину піка.
-      const hit = (now - trough) / Math.max(peak - trough, peak / 3);
-      out[k] = Math.min(1, 0.1 * (now / peak) + 0.95 * hit ** 1.3);
-    }
+    KEYS.forEach((k, i) => { out[k] = this.meters[i].read(average(spectrum, sampleRate, ...RANGES[k]), dt); });
     return out;
   }
 }

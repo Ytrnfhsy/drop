@@ -39,6 +39,11 @@ export class Contour {
     return this.offset.every((o) => Math.abs(o) < 0.002) && this.speed.every((v) => Math.abs(v) < 0.01);
   }
 
+  /** Поштовх у місці відриву чи падіння маленької краплі. */
+  poke(angle: number, force: number): void {
+    for (let i = 0; i < NODES; i++) this.speed[i] += 2.4 * force * lobe(ANGLES[i], angle, 0.22);
+  }
+
   private tick(l: Levels): void {
     this.time += STEP;
     const { offset, speed } = this;

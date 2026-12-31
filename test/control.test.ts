@@ -68,8 +68,8 @@ test('крапля не тікає за екран і прилипає до кр
   };
   assert.deepEqual(center(-900, -900), [42, 72]);
   assert.deepEqual(center(5000, 5000), [958, 688]);
-  assert.deepEqual(center(330, 300), [500, 400]);
-  assert.deepEqual(center(-120, 300), [42, 400], 'близько до краю — прилипає');
+  assert.deepEqual(center(330, 280), [500, 400]);
+  assert.deepEqual(center(-120, 280), [42, 400], 'близько до краю — прилипає');
 });
 
 test('на удар крапля підстрибує один раз, далі повертається', () => {

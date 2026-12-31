@@ -4,7 +4,8 @@ import { dropRects } from '../src/main/shape.ts';
 import { Bands, SILENCE, type Levels } from '../src/renderer/bands.ts';
 import { contains, Contour, NODES } from '../src/renderer/contour.ts';
 import { palette, WATER, type Rgb } from '../src/renderer/palette.ts';
-import { MAX_SWELL } from '../src/shared.ts';
+import { MAX_HEIGHT, Spray, type Host } from '../src/renderer/spray.ts';
+import { MAX_SWELL, WINDOW_H } from '../src/shared.ts';
 
 const RATE = 48000;
 const BINS = 1024;
@@ -98,15 +99,57 @@ test('чорна, прозора й одноколірна обкладинки 
 });
 
 test('форма вікна — коло, кути вільні для кліків', () => {
-  const rects = dropRects(112, 112, { hx: 35, hy: 35, shift: 0 });
+  const rects = dropRects(112, 112, { hx: 35, hy: 35, shift: 0, columns: [] });
   const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
   assert.ok(hit(56, 56) && hit(56, 22) && hit(90, 56));
   assert.ok(!hit(28, 28) && !hit(2, 56) && !hit(110, 110));
 });
 
 test('розкрита форма ширша й зсувається разом із краплею', () => {
-  const rects = dropRects(340, 200, { hx: 76, hy: 42, shift: -40 });
-  const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y === r.y);
+  const rects = dropRects(340, 200, { hx: 76, hy: 42, shift: -40, columns: [{ x: -50, y: -100, width: 30, height: 100 }] });
+  const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+  assert.ok(hit(135, 5), 'смуга для маленької краплі');
+  assert.ok(!hit(170, 5));
   assert.ok(hit(130, 100) && hit(58, 100) && hit(204, 100));
   assert.ok(!hit(50, 100) && !hit(212, 100) && !hit(58, 62));
+});
+
+const HOST: Host = { x: 0, y: 0, hx: 36, hy: 36, up: -1 };
+
+test('маленька крапля відривається, лишається у вікні й зливається назад', () => {
+  for (const up of [-1, 1] as const) {
+    for (let i = 0; i < 5; i++) {
+      const s = new Spray();
+      const pokes: number[] = [];
+      const poke = (_a: number, f: number) => pokes.push(f);
+      s.launch(i, 1, { ...HOST, up }, poke);
+      let far = 0;
+      let frames = 0;
+      while (!s.still && frames++ < 120) {
+        s.step(1 / 60, { ...HOST, up }, poke);
+        far = Math.max(far, s.drops[i].y * up);
+      }
+      assert.ok(far > 36 + 20, `відрив ${i}: ${far}`);
+      assert.ok(far + s.drops[i].r < WINDOW_H / 2, `межа вікна ${i}: ${far}`);
+      assert.ok(frames > 20 && frames < 60, `політ ${i}: ${frames} кадрів`);
+      assert.deepEqual(pokes, [1, -1]);
+    }
+  }
+  assert.ok(MAX_HEIGHT < WINDOW_H / 2);
+});
+
+test('на удар баса стрибає лише басова крапля, а тиша не запускає нічого', () => {
+  const s = new Spray();
+  const flying = () => s.drops.map((d) => d.flying);
+  for (let i = 0; i < 30; i++) s.listen(new Uint8Array(BINS), RATE, 1 / 60, HOST, () => {});
+  assert.ok(s.still);
+  s.listen(spectrum(35, 120), RATE, 1 / 60, HOST, () => {});
+  assert.deepEqual(flying(), [true, false, false, false, false]);
+});
+
+test('крапля повертається, навіть якщо велика відскочила', () => {
+  const s = new Spray();
+  s.launch(4, 1, HOST, () => {});
+  for (let i = 0; i < 90; i++) s.step(1 / 60, { ...HOST, x: -60 }, () => {});
+  assert.ok(s.still);
 });

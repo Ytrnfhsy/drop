@@ -3,10 +3,15 @@ import { edgeAt, type Reach } from '../shared.ts';
 export interface Rect { x: number; y: number; width: number; height: number }
 
 /** Контур краплі з рядків-прямокутників: саме так X11 описує форму вікна. */
-export function dropRects(w: number, h: number, { hx, hy, shift }: Reach): Rect[] {
+export function dropRects(w: number, h: number, { hx, hy, shift, columns }: Reach): Rect[] {
   const cx = w / 2 + shift;
   const cy = h / 2;
-  const rects: Rect[] = [];
+  // Без цих смуг маленькі краплі були б обрізані формою вікна.
+  const rects: Rect[] = columns.map((c) => {
+    const x = Math.max(0, Math.floor(w / 2 + c.x));
+    const y = Math.max(0, Math.floor(h / 2 + c.y));
+    return { x, y, width: Math.min(w, Math.ceil(w / 2 + c.x + c.width)) - x, height: Math.min(h, Math.ceil(h / 2 + c.y + c.height)) - y };
+  }).filter((r) => r.width > 0 && r.height > 0);
   for (let y = Math.max(0, Math.floor(cy - hy)); y < Math.min(h, Math.ceil(cy + hy)); y++) {
     const half = halfWidth(y + 0.5 - cy, hx, hy);
     const x = Math.max(0, Math.floor(cx - half));

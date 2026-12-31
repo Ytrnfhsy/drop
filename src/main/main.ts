@@ -111,7 +111,7 @@ function run(): void {
     const { x, y } = win.getBounds();
     const a = areaAt(x, y);
     const center = x + WINDOW_W / 2;
-    const room: Room = { left: center - a.x, right: a.x + a.width - center };
+    const room: Room = { left: center - a.x, right: a.x + a.width - center, top: y + WINDOW_H / 2 - a.y };
     win.webContents.send('room', room);
   }
 
@@ -123,7 +123,7 @@ function run(): void {
   app.on('window-all-closed', () => app.quit());
 
   ipcMain.on('reach', (_e, reach: Reach) => {
-    if ([reach?.hx, reach?.hy, reach?.shift].every(Number.isFinite) && reach.hx > 8 && reach.hy > 8) setReach(reach);
+    if ([reach?.hx, reach?.hy, reach?.shift].every(Number.isFinite) && Array.isArray(reach.columns) && reach.hx > 8 && reach.hy > 8) setReach(reach);
   });
   ipcMain.on('open', (_e, paths: string[]) => {
     if (paths.length) void open(paths);
@@ -174,7 +174,7 @@ function run(): void {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     await win.loadFile(join(__dirname, 'index.html'));
-    setReach({ hx: RADIUS, hy: RADIUS, shift: 0 });
+    setReach({ hx: RADIUS, hy: RADIUS, shift: 0, columns: [] });
     win.on('move', sendRoom);
     screen.on('display-metrics-changed', sendRoom);
     setOnTop(true);

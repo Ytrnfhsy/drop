@@ -1,4 +1,5 @@
 import { NODES } from './contour.ts';
+import { DROPLETS, type Droplet } from './spray.ts';
 import { roundness } from '../shared.ts';
 import type { Rgb } from './palette.ts';
 
@@ -19,6 +20,8 @@ uniform float uDull;     // 1 — зупинено, колір зблід
 uniform float uClear;    // 1 — прозора вода без обкладинки
 uniform vec3 uTone[3];
 uniform float uOffset[${NODES}];
+uniform vec3 uDrops[${DROPLETS}]; // маленькі краплі: центр і радіус; 0 — немає
+uniform float uNeck;     // товщина водяної шийки, фізичні пікселі
 out vec4 color;
 
 float offsetAt(float angle){
@@ -32,13 +35,26 @@ void main(){
   float dist=length(p);
   vec2 dir=dist>0.?p/dist:vec2(1.,0.);
   float edge=pow(pow(abs(dir.x)/uHalf.x,uRound)+pow(abs(dir.y)/uHalf.y,uRound),-1./uRound)+uHalf.y*offsetAt(atan(p.y,p.x));
-  float gap=edge-dist;
+  vec2 e=p/uHalf; // розтягнута крапля освітлена так само, як кругла
+  e=dist>0.?normalize(e)*min(dist/edge,1.):vec2(0.);
+
+  // М'яке об'єднання: поруч поверхні тягнуться одна до одної й зливаються.
+  float field=dist-edge;
+  for(int i=0;i<${DROPLETS};i++){
+    vec3 b=uDrops[i];
+    if(b.z<=0.)continue;
+    vec2 m=(p-b.xy)/b.z;
+    float own=length(p-b.xy)-b.z;
+    float h=clamp(.5+.5*(field-own)/uNeck,0.,1.);
+    field=mix(field,own,h)-uNeck*h*(1.-h);
+    e=mix(e,m/max(length(m),1.),h);
+  }
+  float gap=-field;
   float cover=clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),.5)+.5,0.,1.);
   if(cover<=0.){color=vec4(0.);return;}
-  float q=min(dist/edge,1.);
+  float q=min(length(e),1.);
   float z=sqrt(1.-q*q);
-  vec2 e=p/uHalf; // розтягнута крапля освітлена так само, як кругла
-  vec3 n=vec3(dist>0.?normalize(e)*q:vec2(0.),z);
+  vec3 n=vec3(e,z);
 
   // Тони обкладинки, викривлені товщею води.
   float cs=cos(uSwirl),sn=sin(uSwirl);
@@ -82,6 +98,7 @@ export interface Scene {
   clear: number;
   tones: Rgb[];
   outline: Float32Array;
+  drops: Droplet[];
 }
 
 type Draw = (s: Scene) => void;
@@ -126,6 +143,7 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
   const at = (name: string) => gl.getUniformLocation(program, name);
   const [uSize, uCenter, uTone, uOffset] = ['uSize', 'uCenter', 'uTone', 'uOffset'].map(at);
   const [uHalf, uRound, uOpen] = ['uHalf', 'uRound', 'uOpen'].map(at);
+  const [uDrops, uNeck] = ['uDrops', 'uNeck'].map(at);
   const [uClear, uSwirl, uLevel, uShow, uDull] =
     ['uClear', 'uSwirl', 'uLevel', 'uShow', 'uDull'].map(at);
 
@@ -147,6 +165,8 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
     gl.uniform1f(uDull, s.dull);
     gl.uniform3fv(uTone, s.tones.flat());
     gl.uniform1fv(uOffset, s.outline);
+    gl.uniform3fv(uDrops, s.drops.flatMap((d) => [d.x * scale, d.y * scale, d.flying ? d.r * scale : 0]));
+    gl.uniform1f(uNeck, 9 * scale);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }

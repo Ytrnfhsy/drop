@@ -1,11 +1,12 @@
 import { parseBuffer, selectCover } from 'music-metadata';
-import { MAX_SWELL, OPEN_X, OPEN_Y, RADIUS, WINDOW_H, WINDOW_W, type Bridge, type Reach, type Room, type Track } from '../shared.ts';
+import { MAX_SWELL, OPEN_X, OPEN_Y, RADIUS, WINDOW_H, WINDOW_W, type Bridge, type Column, type Reach, type Room, type Track } from '../shared.ts';
 import { Bands, SILENCE } from './bands.ts';
 import { Beat, Body, Spring } from './body.ts';
 import { contains, Contour } from './contour.ts';
 import { Gesture, HOLD_MS, type Action } from './gesture.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
 import { createSign, type Sign } from './sign.ts';
+import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
 import { createWater } from './water.ts';
 
@@ -30,6 +31,7 @@ const body = new Body();
 const gesture = new Gesture();
 let bands = new Bands();
 let beat = new Beat();
+let spray = new Spray();
 
 let title = '';
 let hover = false;
@@ -42,7 +44,7 @@ const hx = new Spring(RADIUS, 260, 21);
 const hy = new Spring(RADIUS, 320, 22);
 /** Зсув усередину екрана, коли розкритій краплі бракує місця біля краю. */
 const shift = new Spring(0, 260, 26);
-let room: Room = { left: Infinity, right: Infinity };
+let room: Room = { left: Infinity, right: Infinity, top: Infinity };
 const pull = new Spring(0, 420, 19);
 let pullAngle = 0;
 let sign: Sign | null = null;
@@ -71,6 +73,7 @@ function tick(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   let levels = SILENCE;
+  const poke = (angle: number, force: number) => contour.poke(angle, force);
   if (!audio.paused && !calm.matches) {
     analyser.getByteFrequencyData(spectrum);
     levels = bands.read(spectrum, context.sampleRate, dt);
@@ -78,7 +81,9 @@ function tick(now: number): void {
     if (strength) body.hit(strength);
     // Кольори перетікають швидше там, де музика щільніша.
     swirl += (0.12 + 0.9 * (levels.bass + levels.lowMid + levels.highMid) / 3) * dt;
+    if (gesture.phase === 'idle') spray.listen(spectrum, context.sampleRate, dt, host(), poke);
   }
+  spray.step(dt, host(), poke);
   contour.step(dt, levels);
   body.step(dt, levels);
 
@@ -114,13 +119,13 @@ function tick(now: number): void {
   const { x, y } = center();
   outline = contour.outline(body.stretch.value, pullAngle, pull.value);
   draw({
-    hx: hx.value * body.size.value, hy: hy.value * body.size.value, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, outline,
+    hx: hx.value * body.size.value, hy: hy.value * body.size.value, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, outline, drops: spray.drops,
   });
   label.draw(openness ** 3 * (1 - Math.min(1, signOpacity * 1.6)), x, y);
   drawSign(sign, signOpacity, x, y);
 
   const settled = audio.paused && phase === 'idle' && !volumeOn
-    && contour.still && body.still && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
+    && contour.still && body.still && spray.still && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
     && show < 0.004 && signOpacity < 0.004
     && Math.abs((stopped ? 1 : 0) - dull) < 0.004 && Math.abs(targetClear - clear) < 0.004
     && tones.every((t, i) => t.every((v, c) => Math.abs(v - targetTones[i][c]) < 0.004));
@@ -134,14 +139,36 @@ function center(): { x: number; y: number } {
   return { x: shift.value + body.x.value * calmer, y: body.y.value * calmer };
 }
 
+/** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
+function host(): Host {
+  return {
+    ...center(), hx: hx.value * body.size.value, hy: hy.value * body.size.value,
+    up: room.top < RADIUS + MAX_HEIGHT + 20 ? 1 : -1,
+  };
+}
+
 /** Поки крапля нерухома, вікно ловить мишу лише на ній; у русі — з запасом. */
 let reach = '';
+const lanes: (Column | null)[] = spray.drops.map(() => null);
+
+/** Смуга відкривається на весь політ одразу, щоб не міняти форму вікна щокадру. */
+function columns(): Column[] {
+  const { up } = host();
+  spray.drops.forEach((d, i) => {
+    const pad = d.r + 12;
+    if (!d.flying) lanes[i] = null;
+    else {
+      lanes[i] ??= { x: Math.round(d.x - pad), y: up < 0 ? -WINDOW_H / 2 : 0, width: 2 * pad, height: WINDOW_H / 2 };
+    }
+  });
+  return lanes.filter((l) => l !== null);
+}
 function updateReach(settled: boolean): void {
   const slack = settled ? 1 : Math.ceil(RADIUS * (MAX_SWELL + 0.05)) + 8;
   const next: Reach = gesture.phase !== 'idle' || Math.abs(pull.value) > 0.02
-    ? { hx: WINDOW_W / 2 + Math.abs(shift.goal), hy: WINDOW_H / 2, shift: shift.goal }
+    ? { hx: WINDOW_W / 2 + Math.abs(shift.goal), hy: WINDOW_H / 2, shift: shift.goal, columns: [] }
     // Беремо більше з теперішнього й майбутнього розміру, щоб не обрізати краплю дорогою.
-    : { hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack, shift: Math.round(shift.value / 4) * 4 };
+    : { hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack, shift: Math.round(shift.value / 4) * 4, columns: columns() };
   const key = JSON.stringify(next);
   if (key === reach) return;
   reach = key;
@@ -175,6 +202,7 @@ async function load({ name, bytes }: Track): Promise<void> {
   targetClear = info.tones ? 0 : 1;
   bands = new Bands();
   beat = new Beat();
+  spray = new Spray();
   URL.revokeObjectURL(audio.src);
   audio.src = URL.createObjectURL(new Blob([bytes]));
   await play();
