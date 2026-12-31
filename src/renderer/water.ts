@@ -1,6 +1,5 @@
 import { NODES } from './contour.ts';
 import { DROPLETS, type Droplet } from './spray.ts';
-import { roundness } from '../shared.ts';
 import type { Rgb } from './palette.ts';
 
 const VERTEX = `#version 300 es
@@ -10,9 +9,10 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uSize;      // розмір полотна, фізичні пікселі
 uniform vec2 uHalf;      // півширина й піввисота, фізичні пікселі
+uniform float uUnit;     // піввисота самої краплі: від неї міряються коливання
 uniform float uRound;    // 2 — еліпс, більше — м'якша коробка
 uniform float uOpen;     // 1 — розкрита, з назвою
-uniform vec2 uCenter;    // зсув від середини, y вниз
+uniform vec2 uCenter;    // зсув від середини полотна, y вниз
 uniform float uSwirl;    // поворот кольорів, радіани
 uniform float uLevel;    // гучність 0..1
 uniform float uShow;     // видимість рівня гучності
@@ -34,7 +34,7 @@ void main(){
   vec2 p=gl_FragCoord.xy-uSize*.5; p.y=-p.y; p-=uCenter;   // y вниз, як на екрані
   float dist=length(p);
   vec2 dir=dist>0.?p/dist:vec2(1.,0.);
-  float edge=pow(pow(abs(dir.x)/uHalf.x,uRound)+pow(abs(dir.y)/uHalf.y,uRound),-1./uRound)+uHalf.y*offsetAt(atan(p.y,p.x));
+  float edge=pow(pow(abs(dir.x)/uHalf.x,uRound)+pow(abs(dir.y)/uHalf.y,uRound),-1./uRound)+uUnit*offsetAt(atan(p.y,p.x));
   vec2 e=p/uHalf; // розтягнута крапля освітлена так само, як кругла
   e=dist>0.?normalize(e)*min(dist/edge,1.):vec2(0.);
 
@@ -89,6 +89,9 @@ void main(){
 export interface Scene {
   hx: number;
   hy: number;
+  /** Піввисота самої краплі, коли вона розтікається у велике вікно. */
+  unit: number;
+  round: number;
   open: number;
   x: number;
   y: number;
@@ -100,9 +103,11 @@ export interface Scene {
   tones: Rgb[];
   outline: Float32Array;
   drops: Droplet[];
+  /** Ділянка вікна, де є що малювати: середина й півосі. Решта лишається прозорою. */
+  area: { x: number; y: number; hx: number; hy: number };
 }
 
-type Draw = (s: Scene) => void;
+type Draw = (s: Scene | null) => void;
 
 /**
  * Малює краплю. Полотно прозоре: альфа йде просто на робочий стіл.
@@ -145,6 +150,7 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
   const [uSize, uCenter, uTone, uOffset] = ['uSize', 'uCenter', 'uTone', 'uOffset'].map(at);
   const [uHalf, uRound, uOpen] = ['uHalf', 'uRound', 'uOpen'].map(at);
   const [uDrops, uNeck] = ['uDrops', 'uNeck'].map(at);
+  const uUnit = at('uUnit');
   const [uClear, uSwirl, uLevel, uShow, uDull] =
     ['uClear', 'uSwirl', 'uLevel', 'uShow', 'uDull'].map(at);
 
@@ -154,10 +160,19 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
     const h = Math.round(canvas.clientHeight * scale);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!s) return;
+    // Шейдер рахує лише довкола краплі, а не все вікно.
+    const { area } = s;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.floor(w / 2 + (area.x - area.hx) * scale), Math.floor(h / 2 - (area.y + area.hy) * scale),
+      Math.ceil(area.hx * 2 * scale), Math.ceil(area.hy * 2 * scale));
     gl.uniform2f(uSize, w, h);
     gl.uniform2f(uCenter, s.x * scale, s.y * scale);
     gl.uniform2f(uHalf, s.hx * scale, s.hy * scale);
-    gl.uniform1f(uRound, roundness(s.hx, s.hy));
+    gl.uniform1f(uRound, s.round);
+    gl.uniform1f(uUnit, s.unit * scale);
     gl.uniform1f(uOpen, s.open);
     gl.uniform1f(uClear, s.clear);
     gl.uniform1f(uSwirl, s.swirl);

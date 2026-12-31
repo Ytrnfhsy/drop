@@ -11,9 +11,14 @@ const bridge: Bridge = {
     .map((f) => ({ name: f.name, path: webUtils.getPathForFile(f) }))
     .filter(({ name, path }) => name && path.endsWith(`/${name}`))
     .map(({ path }) => path)),
+  onQueue: (cb) => { ipcRenderer.on('queue', (_e, queue) => cb(queue)); },
+  jump: (index) => ipcRenderer.send('jump', index),
+  setBig: (big) => ipcRenderer.send('big', big),
+  onPinned: (cb) => { ipcRenderer.on('pinned', (_e, pinned) => cb(pinned)); },
+  setPinned: (pinned) => ipcRenderer.send('pin', pinned),
   step: (delta, auto) => ipcRenderer.send('step', delta, auto),
   setReach: (reach) => ipcRenderer.send('reach', reach),
-  onRoom: (cb) => { ipcRenderer.on('room', (_e, room) => cb(room)); },
+  onPlace: (cb) => { ipcRenderer.on('place', (_e, place) => cb(place)); },
   moveStart: () => ipcRenderer.send('move-start'),
   moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy),
   setState: (state) => ipcRenderer.send('state', state),

@@ -10,6 +10,14 @@ export class Queue {
     return this.paths[this.at];
   }
 
+  get info() { return { names: this.paths, at: this.at }; }
+
+  jump(index: number): string | undefined {
+    if (!(index in this.paths)) return undefined;
+    this.at = index;
+    return this.paths[index];
+  }
+
   get length(): number { return this.paths.length; }
 
   /** Рукою чергу гортають по колу; сама собою вона закінчується. */

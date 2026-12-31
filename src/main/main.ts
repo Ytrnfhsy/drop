@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { RADIUS, WINDOW_H, WINDOW_W, type PlayerState, type Reach, type Room, type Track } from '../shared.ts';
-import { place } from './place.ts';
+import { RADIUS, WINDOW_H, WINDOW_W, type Place, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { layoutDrop, layoutPanel, type Layout, type Point } from './place.ts';
 import { Queue } from './queue.ts';
+import { createInputShape } from './input.ts';
 import { dropRects } from './shape.ts';
 
 const AUDIO = ['mp3', 'flac', 'wav', 'ogg', 'opus', 'm4a'];
@@ -30,6 +31,8 @@ function run(): void {
   let win: BrowserWindow | null = null;
   let state: PlayerState = { loaded: false, playing: false };
   let onTop = true;
+  let big = false;
+  let layout: Layout = { drop: { x: 0, y: 0 }, middle: { x: 0, y: 0 } };
 
   const queue = new Queue();
   let opening = 0;
@@ -45,10 +48,23 @@ function run(): void {
     return items.filter((f) => !f.isDirectory() && isAudio(f.name)).map((f) => join(f.parentPath, f.name)).sort(order);
   }
 
+  /** Обкладинка поруч із піснею: cover, folder або front. */
+  async function folderArt(folder: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+    try {
+      const name = (await readdir(folder)).filter((f) => /^(cover|folder|front)\.(jpe?g|png|webp)$/i.test(f)).sort()[0];
+      return name ? new Uint8Array(await readFile(join(folder, name))) : undefined;
+    } catch { return undefined; }
+  }
+
   async function send(path: string): Promise<void> {
     const id = ++opening;
-    const track: Track = { name: basename(path), bytes: new Uint8Array(await readFile(path)) };
-    if (id === opening) win?.webContents.send('track', track); // поки читали, могли погортати далі
+    const [bytes, art] = await Promise.all([readFile(path), folderArt(dirname(path))]);
+    if (id !== opening) return; // поки читали, могли погортати далі
+    const track: Track = { name: basename(path), bytes: new Uint8Array(bytes), art };
+    win?.webContents.send('track', track);
+    const { names, at } = queue.info;
+    const info: QueueInfo = { names: names.map((p) => basename(p, extname(p))), at };
+    win?.webContents.send('queue', info);
   }
 
   /** Одна пісня бере в чергу всю свою папку, кілька файлів чи папка — лише себе. */
@@ -93,26 +109,33 @@ function run(): void {
     onTop = value;
     win?.setAlwaysOnTop(value);
     win?.setVisibleOnAllWorkspaces(value);
+    win?.webContents.send('pinned', value);
     win?.setSkipTaskbar(value); // звичайне вікно мусить бути в панелі, інакше його не знайти
   }
 
+  const setInput = createInputShape();
   function setReach(reach: Reach): void {
     // Поза цією формою кліки йдуть у вікно під краплею.
-    win?.setShape(dropRects(WINDOW_W, WINDOW_H, reach));
+    if (!win) return;
+    if (setInput) {
+      // Маленькі краплі мишу не цікавлять, їхні смуги потрібні лише видимій формі.
+      setInput(win, dropRects(WINDOW_W, WINDOW_H, { ...reach, columns: [] }), screen.getDisplayMatching(win.getBounds()).scaleFactor);
+    } else win.setShape(dropRects(WINDOW_W, WINDOW_H, reach));
   }
 
-  const areaAt = (x: number, y: number) => screen.getDisplayNearestPoint({
-    x: Math.round(x + WINDOW_W / 2), y: Math.round(y + WINDOW_H / 2),
-  }).workArea;
+  const areaAt = (p: Point) => screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }).workArea;
 
-  /** Біля краю екрана крапля має розкриватися всередину. */
-  function sendRoom(): void {
-    if (!win) return;
-    const { x, y } = win.getBounds();
-    const a = areaAt(x, y);
-    const center = x + WINDOW_W / 2;
-    const room: Room = { left: center - a.x, right: a.x + a.width - center, top: y + WINDOW_H / 2 - a.y };
-    win.webContents.send('room', room);
+  /** Ставить вікно й каже сторінці, де в ньому тепер крапля. */
+  function arrange(next: Layout): void {
+    layout = next;
+    const { drop, middle } = next;
+    const a = areaAt(drop);
+    const place: Place = {
+      x: drop.x - middle.x, y: drop.y - middle.y,
+      left: drop.x - a.x, right: a.x + a.width - drop.x, top: drop.y - a.y,
+    };
+    win?.setPosition(middle.x - WINDOW_W / 2, middle.y - WINDOW_H / 2);
+    win?.webContents.send('place', place);
   }
 
   app.on('second-instance', (_e, argv, cwd) => {
@@ -123,7 +146,7 @@ function run(): void {
   app.on('window-all-closed', () => app.quit());
 
   ipcMain.on('reach', (_e, reach: Reach) => {
-    if ([reach?.hx, reach?.hy, reach?.shift].every(Number.isFinite) && Array.isArray(reach.columns) && reach.hx > 8 && reach.hy > 8) setReach(reach);
+    if ([reach?.hx, reach?.hy, reach?.x, reach?.y].every(Number.isFinite) && Array.isArray(reach.columns) && reach.hx > 8 && reach.hy > 8) setReach(reach);
   });
   ipcMain.on('open', (_e, paths: string[]) => {
     if (paths.length) void open(paths);
@@ -131,12 +154,20 @@ function run(): void {
   });
   ipcMain.on('step', (_e, delta: number, auto: boolean) => void step(delta < 0 ? -1 : 1, !!auto));
 
-  let from = { x: 0, y: 0 };
-  ipcMain.on('move-start', () => { if (win) from = win.getBounds(); });
+  ipcMain.on('jump', (_e, index: number) => {
+    const path = queue.jump(index);
+    if (path) void send(path).catch((e: Error) => dialog.showErrorBox('Не вдалося відкрити', e.message));
+  });
+  ipcMain.on('big', (_e, value: unknown) => { big = !!value; });
+  ipcMain.on('pin', (_e, pinned: unknown) => setOnTop(!!pinned));
+
+  let start: Layout = layout;
+  ipcMain.on('move-start', () => { start = layout; });
   ipcMain.on('move-by', (_e, dx: number, dy: number) => {
-    if (!win || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    const to = place(from.x + dx, from.y + dy, WINDOW_W, WINDOW_H, RADIUS, areaAt(from.x + dx, from.y + dy));
-    win.setPosition(to.x, to.y);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    const origin = big ? start.middle : start.drop;
+    const wish = { x: origin.x + dx, y: origin.y + dy };
+    arrange((big ? layoutPanel : layoutDrop)(wish, areaAt(wish)));
   });
   ipcMain.on('state', (_e, next: PlayerState) => { state = next; });
   ipcMain.on('ready', () => {
@@ -157,11 +188,10 @@ function run(): void {
 
   void app.whenReady().then(async () => {
     const { workArea: a } = screen.getPrimaryDisplay();
-    const inset = RADIUS + EDGE; // відступ до краплі, а не до прозорих полів
-    const x = a.x + a.width - inset - WINDOW_W / 2;
-    const y = a.y + a.height - inset - WINDOW_H / 2;
+    const inset = RADIUS + EDGE;
+    layout = layoutDrop({ x: a.x + a.width - inset, y: a.y + a.height - inset }, a);
     win = new BrowserWindow({
-      x, y, width: WINDOW_W, height: WINDOW_H,
+      x: layout.middle.x - WINDOW_W / 2, y: layout.middle.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
       title: 'NX Крапля',
       show: false, frame: false, transparent: true, hasShadow: false,
       resizable: false, maximizable: false, fullscreenable: false,
@@ -174,16 +204,15 @@ function run(): void {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     await win.loadFile(join(__dirname, 'index.html'));
-    setReach({ hx: RADIUS, hy: RADIUS, shift: 0, columns: [] });
-    win.on('move', sendRoom);
-    screen.on('display-metrics-changed', sendRoom);
+    // Спершу показуємо порожню форму: крапля з'явиться одразу на своєму місці.
+    setReach({ hx: 9, hy: 9, x: 0, y: 0, columns: [{ x: 0, y: 0, width: 1, height: 1 }] });
+    const refresh = () => arrange(layoutDrop(layout.drop, areaAt(layout.drop)));
+    screen.on('display-metrics-changed', refresh);
+    screen.on('display-removed', refresh);
     setOnTop(true);
     win.showInactive(); // не забираємо фокус у поточної програми
     // Менеджер вікон під час появи втискає все вікно в екран разом із прозорими
     // полями. Щойно воно з'явилося, ставимо на справжнє місце.
-    setTimeout(() => {
-      win?.setPosition(x, y);
-      sendRoom();
-    }, 150);
+    setTimeout(refresh, 150);
   });
 }

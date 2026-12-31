@@ -6,7 +6,7 @@ import { contains, Contour, NODES } from '../src/renderer/contour.ts';
 import { palette, WATER, type Rgb } from '../src/renderer/palette.ts';
 import { loudReference, Rhythm } from '../src/renderer/rhythm.ts';
 import { MAX_HEIGHT, Spray, type Host } from '../src/renderer/spray.ts';
-import { MAX_SWELL, WINDOW_H } from '../src/shared.ts';
+import { DROP_H, MAX_SWELL } from '../src/shared.ts';
 
 const RATE = 48000;
 const BINS = 1024;
@@ -100,14 +100,14 @@ test('чорна, прозора й одноколірна обкладинки 
 });
 
 test('форма вікна — коло, кути вільні для кліків', () => {
-  const rects = dropRects(112, 112, { hx: 35, hy: 35, shift: 0, columns: [] });
+  const rects = dropRects(112, 112, { hx: 35, hy: 35, x: 0, y: 0, columns: [] });
   const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
   assert.ok(hit(56, 56) && hit(56, 22) && hit(90, 56));
   assert.ok(!hit(28, 28) && !hit(2, 56) && !hit(110, 110));
 });
 
 test('розкрита форма ширша й зсувається разом із краплею', () => {
-  const rects = dropRects(340, 200, { hx: 76, hy: 42, shift: -40, columns: [{ x: -50, y: -100, width: 30, height: 100 }] });
+  const rects = dropRects(340, 200, { hx: 76, hy: 42, x: -40, y: 0, columns: [{ x: -50, y: -100, width: 30, height: 100 }] });
   const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
   assert.ok(hit(135, 5), 'смуга для маленької краплі');
   assert.ok(!hit(170, 5));
@@ -132,12 +132,12 @@ test('маленька крапля відривається, лишається
         far = Math.max(far, s.drops[i].y * up);
       }
       assert.ok(far - start > 28 && far - start < 42, `підйом ${i}: ${far - start}`);
-      assert.ok(far + s.drops[i].r < WINDOW_H / 2, `межа вікна ${i}: ${far}`);
+      assert.ok(far + s.drops[i].r < DROP_H / 2, `межа вікна ${i}: ${far}`);
       assert.ok(frames > 12 && frames < 26, `політ ${i}: ${frames} кадрів`);
       assert.ok(pokes.length === 2 && pokes[0] > 0 && pokes[1] < 0);
     }
   }
-  assert.ok(MAX_HEIGHT < WINDOW_H / 2);
+  assert.ok(MAX_HEIGHT < DROP_H / 2);
 });
 
 /** Удари двічі на секунду із заданою гучністю та тихі тарілки між ними. */
@@ -192,4 +192,11 @@ test('крапля повертається, навіть якщо велика 
   s.launch(4, 1, HOST, () => {});
   for (let i = 0; i < 90; i++) s.step(1 / 60, { ...HOST, x: -60 }, () => {});
   assert.ok(s.still);
+});
+
+test('велике вікно ловить мишу майже скрізь, але не в заокруглених кутах', () => {
+  const rects = dropRects(380, 500, { hx: 170, hy: 230, round: 7, x: 0, y: 0, columns: [] });
+  const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y === r.y);
+  assert.ok(hit(190, 250) && hit(45, 60) && hit(335, 440));
+  assert.ok(!hit(22, 22) && !hit(5, 250));
 });

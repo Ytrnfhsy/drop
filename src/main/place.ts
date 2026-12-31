@@ -1,19 +1,46 @@
+import { PANEL_H, PANEL_W, RADIUS } from '../shared.ts';
 import type { Rect } from './shape.ts';
 
 const SNAP = 18;
 const MARGIN = 6;
 
+export interface Point { x: number; y: number }
+export interface Layout {
+  /** Центр краплі на екрані. */
+  drop: Point;
+  /** Середина вікна на екрані, вона ж середина розкритого програвача. */
+  middle: Point;
+}
+
+/** Тримає відрізок із піврозміром `half` у межах екрана; за потреби прилипає до краю. */
+function keep(at: number, half: number, from: number, length: number, snap: number): number {
+  const low = from + MARGIN + half;
+  const high = from + length - MARGIN - half;
+  if (at < low + snap) return low;
+  if (at > high - snap) return high;
+  return Math.round(at);
+}
+
 /**
- * Місце вікна, за якого крапля лишається на екрані й прилипає до краю.
- * Саме вікно більше за краплю, тому його прозорі поля можуть виходити за екран.
+ * Розкладка за бажаним місцем краплі. Програвач розкривається вгору від неї,
+ * тож середина вікна стоїть над краплею, але біля країв екрана відступає всередину.
  */
-export function place(x: number, y: number, w: number, h: number, radius: number, area: Rect): { x: number; y: number } {
-  const axis = (at: number, size: number, from: number, length: number) => {
-    const low = from + MARGIN + radius - size / 2;
-    const high = from + length - MARGIN - radius - size / 2;
-    if (at < low + SNAP) return low;
-    if (at > high - SNAP) return high;
-    return at;
+export function layoutDrop(wish: Point, area: Rect): Layout {
+  const drop = { x: keep(wish.x, RADIUS, area.x, area.width, SNAP), y: keep(wish.y, RADIUS, area.y, area.height, SNAP) };
+  return {
+    drop,
+    middle: {
+      x: keep(drop.x, PANEL_W / 2, area.x, area.width, 0),
+      y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0),
+    },
   };
-  return { x: Math.round(axis(x, w, area.x, area.width)), y: Math.round(axis(y, h, area.y, area.height)) };
+}
+
+/** Розкладка за бажаним місцем розкритого програвача; згорнеться він униз посередині. */
+export function layoutPanel(wish: Point, area: Rect): Layout {
+  const middle = {
+    x: keep(wish.x, PANEL_W / 2, area.x, area.width, SNAP),
+    y: keep(wish.y, PANEL_H / 2, area.y, area.height, SNAP),
+  };
+  return { middle, drop: { x: middle.x, y: middle.y + PANEL_H / 2 - RADIUS } };
 }

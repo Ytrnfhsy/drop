@@ -1,9 +1,13 @@
 import { parseBuffer, selectCover } from 'music-metadata';
-import { MAX_SWELL, OPEN_X, OPEN_Y, RADIUS, WINDOW_H, WINDOW_W, type Bridge, type Column, type Reach, type Room, type Track } from '../shared.ts';
+import {
+  DROP_H, DROP_W, MAX_SWELL, OPEN_X, OPEN_Y, PANEL_H, PANEL_ROUND, PANEL_W, RADIUS, roundness, WINDOW_H, WINDOW_W,
+  type Bridge, type Column, type Place, type Reach, type Track,
+} from '../shared.ts';
 import { Bands, MAX_DB, MIN_DB, SILENCE, type Levels } from './bands.ts';
 import { Body, Spring } from './body.ts';
-import { contains, Contour } from './contour.ts';
-import { Gesture, HOLD_MS, type Action } from './gesture.ts';
+import { contains, Contour, NODES } from './contour.ts';
+import { Gesture, HOLD_MS, type Action, type Direction } from './gesture.ts';
+import { createPanel } from './panel.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
 import { loudReference, Rhythm, rmsOf } from './rhythm.ts';
 import { createSign, type Sign } from './sign.ts';
@@ -48,7 +52,10 @@ const hx = new Spring(RADIUS, 260, 21);
 const hy = new Spring(RADIUS, 320, 22);
 /** Зсув усередину екрана, коли розкритій краплі бракує місця біля краю. */
 const shift = new Spring(0, 260, 26);
-let room: Room = { left: Infinity, right: Infinity, top: Infinity };
+let place: Place | null = null;
+/** Велике вікно: чи воно на екрані (разом із рухом туди й назад) і наскільки крапля розтеклася (0..1). */
+let big = false;
+const expand = new Spring(0, 170, 20);
 const pull = new Spring(0, 420, 19);
 let pullAngle = 0;
 let sign: Sign | null = null;
@@ -61,6 +68,8 @@ let targetClear = 1;
 let tones: Rgb[] = WATER;
 let targetTones: Rgb[] = WATER;
 let outline = contour.outline(0, 0, 0);
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const smooth = (a: number, b: number, v: number) => Math.min(1, Math.max(0, (v - a) / (b - a)));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // --- малювання: цикл працює, лише поки щось рухається ---
@@ -74,6 +83,7 @@ function wake(): void {
 }
 
 function tick(now: number): void {
+  if (!place) { frame = 0; return; } // місце ще невідоме
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   let levels = SILENCE;
@@ -86,7 +96,7 @@ function tick(now: number): void {
     // Один удар рухає все разом: і велику краплю, і маленькі.
     if (hit) {
       body.hit(hit.strength);
-      if (gesture.phase === 'idle') spray.hit(hit, host(), poke);
+      if (gesture.phase === 'idle' && !big) spray.hit(hit, host(), poke);
     }
     levels = scaled(levels, 0.25 + 0.75 * rhythm.loud);
     // Кольори перетікають швидше там, де музика щільніша.
@@ -96,15 +106,18 @@ function tick(now: number): void {
   contour.step(dt, levels);
   body.step(dt, levels);
 
-  const { phase, progress, direction } = gesture;
-  const open = phase !== 'moving' && (hover || phase !== 'idle');
+  const { phase, progress } = gesture;
+  const direction = meaning(gesture.direction);
+  const open = !big && phase !== 'moving' && (hover || phase !== 'idle');
   hx.goal = open ? OPEN_X : RADIUS;
   hy.goal = open ? OPEN_Y : RADIUS;
   const need = OPEN_X + 16;
-  shift.goal = !open ? 0 : room.left < need ? need - room.left : room.right < need ? room.right - need : 0;
+  const { left, right } = place;
+  shift.goal = !open ? 0 : left < need ? need - left : right < need ? right - need : 0;
   for (const s of [hx, hy, shift]) s.step(dt);
   const openness = Math.min(1, Math.max(0, (hx.value - RADIUS) / (OPEN_X - RADIUS)));
-  pull.goal = phase === 'pulling' ? 0.85 * progress : 0;
+  pull.goal = phase === 'pulling' && !big ? 0.85 * progress : 0;
+  expand.step(dt);
   if (phase === 'pulling') pullAngle = Math.atan2(gesture.dy, gesture.dx);
   pull.step(dt);
 
@@ -127,25 +140,50 @@ function tick(now: number): void {
 
   const { x, y } = center();
   outline = contour.outline(body.stretch.value, pullAngle, pull.value);
-  draw({
-    hx: hx.value * body.size.value, hy: hy.value * body.size.value, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, outline, drops: spray.drops,
+  const spread = Math.min(1, Math.max(0, expand.value));
+  const unit = hy.value * body.size.value;
+  const shape = {
+    hx: mix(hx.value * body.size.value, PANEL_W / 2, expand.value),
+    hy: mix(unit, PANEL_H / 2, expand.value),
+    round: mix(roundness(hx.value, hy.value), PANEL_ROUND, spread),
+  };
+  if (big) {
+    // У розкритому вікні край рівний, а поки воно розтікається — хвилюється, як вода.
+    outline = outline.map((o) => o * (1 - spread));
+    panel.draw(smooth(0.2, 0.7, spread), x, y, shape.hx, shape.hy, shape.round, spread ** 4,
+      (a) => unit * outline[Math.round((a / (Math.PI * 2)) * NODES) % NODES]);
+    panel.setBeat(1 + 0.012 * Math.max(0, -body.y.value));
+  }
+  // Під розкритим вікном вода порожня.
+  draw(spread > 0.995 ? null : {
+    area: big ? { x: 0, y: 0, hx: WINDOW_W / 2, hy: WINDOW_H / 2 }
+      : { x: place.x + shift.value, y: place.y, hx: DROP_W / 2, hy: DROP_H / 2 },
+    ...shape, unit, open: openness, x, y, swirl, level: volume, show, dull, clear, tones, outline, drops: spray.drops,
   });
   label.draw(openness ** 3 * (1 - Math.min(1, signOpacity * 1.6)), x, y);
   drawSign(sign, signOpacity, x, y);
 
   const settled = audio.paused && phase === 'idle' && !volumeOn
-    && contour.still && body.still && spray.still && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
+    && contour.still && body.still && spray.still && expand.still(0.001) && hx.still(0.05) && hy.still(0.05) && shift.still(0.05) && pull.still(0.002)
     && show < 0.004 && signOpacity < 0.004
     && Math.abs((stopped ? 1 : 0) - dull) < 0.004 && Math.abs(targetClear - clear) < 0.004
     && tones.every((t, i) => t.every((v, c) => Math.abs(v - targetTones[i][c]) < 0.004));
+  if (big && !expand.goal && expand.still(0.004)) setBig(false);
   updateReach(settled);
   frame = settled ? 0 : requestAnimationFrame(tick);
 }
 
 /** Центр краплі відносно середини вікна. Розкрита стрибає менше, щоб назва читалась. */
 function center(): { x: number; y: number } {
+  const from = place ?? { x: 0, y: 0 };
+  const k = expand.value;
+  // Велике вікно трохи піддається за мишею, показуючи, що жест помічено.
+  const lean = big && gesture.phase === 'pulling' ? 14 / Math.max(60, Math.hypot(gesture.dx, gesture.dy)) : 0;
   const calmer = 1 - 0.6 * Math.min(1, Math.max(0, (hx.value - RADIUS) / (OPEN_X - RADIUS)));
-  return { x: shift.value + body.x.value * calmer, y: body.y.value * calmer };
+  return {
+    x: mix(from.x + shift.value + body.x.value * calmer, gesture.dx * lean, k),
+    y: mix(from.y + body.y.value * calmer, gesture.dy * lean, k),
+  };
 }
 
 const scaled = (l: Levels, k: number): Levels =>
@@ -155,7 +193,7 @@ const scaled = (l: Levels, k: number): Levels =>
 function host(): Host {
   return {
     ...center(), hx: hx.value * body.size.value, hy: hy.value * body.size.value,
-    up: room.top < RADIUS + MAX_HEIGHT + 20 ? 1 : -1,
+    up: place && place.top < RADIUS + MAX_HEIGHT + 20 ? 1 : -1,
   };
 }
 
@@ -170,36 +208,80 @@ function columns(): Column[] {
     const pad = d.r + 12;
     if (!d.flying) lanes[i] = null;
     else {
-      lanes[i] ??= { x: Math.round(d.x - pad), y: up < 0 ? -WINDOW_H / 2 : 0, width: 2 * pad, height: WINDOW_H / 2 };
+      lanes[i] ??= { x: Math.round(d.x - pad), y: (place?.y ?? 0) - (up < 0 ? DROP_H / 2 : 0), width: 2 * pad, height: DROP_H / 2 };
     }
   });
   return lanes.filter((l) => l !== null);
 }
 function updateReach(settled: boolean): void {
   const slack = settled ? 1 : Math.ceil(RADIUS * (MAX_SWELL + 0.05)) + 8;
-  const next: Reach = gesture.phase !== 'idle' || Math.abs(pull.value) > 0.02
-    ? { hx: WINDOW_W / 2 + Math.abs(shift.goal), hy: WINDOW_H / 2, shift: shift.goal, columns: [] }
-    // Беремо більше з теперішнього й майбутнього розміру, щоб не обрізати краплю дорогою.
-    : { hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack, shift: Math.round(shift.value / 4) * 4, columns: columns() };
+  const from = place!;
+  const next: Reach = big
+    ? expand.goal && expand.still(0.01) && gesture.phase === 'idle'
+      ? { hx: PANEL_W / 2, hy: PANEL_H / 2, round: 14, x: 0, y: 0, columns: [] }
+      : { hx: WINDOW_W, hy: WINDOW_H, x: 0, y: 0, columns: [] }
+    : gesture.phase !== 'idle' || Math.abs(pull.value) > 0.02
+      ? { hx: DROP_W / 2 + Math.abs(shift.goal), hy: DROP_H / 2, x: from.x + shift.goal, y: from.y, columns: [] }
+      // Беремо більше з теперішнього й майбутнього розміру, щоб не обрізати краплю дорогою.
+      : {
+        hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack,
+        x: from.x + Math.round(shift.value / 4) * 4, y: from.y, columns: columns(),
+      };
   const key = JSON.stringify(next);
   if (key === reach) return;
   reach = key;
   nx.setReach(next);
 }
 
+// --- велике вікно ---
+function setBig(value: boolean): void {
+  big = value;
+  hover = false;
+  nx.setBig(big);
+  if (!big) {
+    expand.value = expand.speed = 0;
+    panel.hide();
+    canvas.focus();
+  }
+  wake();
+}
+
+function open(): void {
+  if (!place) return;
+  setBig(true);
+  expand.goal = 1;
+  if (calm.matches) expand.value = 1;
+  else for (let a = 0; a < 6; a += 1.1) contour.poke(a, a % 2.2 < 1 ? 1.6 : -1); // хвилі по краю
+  panel.setActive(true);
+}
+
+function collapse(): void {
+  if (!big) return;
+  expand.goal = 0;
+  if (calm.matches) expand.value = 0;
+  panel.setActive(false);
+  wake();
+}
+
+/** У великому вікні жест униз згортає, а вгору нічого не означає. */
+const meaning = (d: Direction | null): Direction | null => (big && d === 'expand' ? null : d);
+
 // --- пісня ---
-async function coverTones(bytes: Uint8Array): Promise<{ name?: string; tones?: Rgb[] }> {
-  const { common } = await parseBuffer(bytes, undefined, { duration: false });
-  const name = [common.title, common.artist].filter(Boolean).join(' — ') || undefined;
-  const cover = selectCover(common.picture);
-  if (!cover) return { name };
+interface Info { name?: string; artist?: string; tones?: Rgb[]; art?: Blob }
+
+async function readInfo(bytes: Uint8Array, nearby?: Uint8Array<ArrayBuffer>): Promise<Info> {
+  const common = await parseBuffer(bytes, undefined, { duration: false }).then((m) => m.common, () => undefined);
+  const about = { name: common?.title, artist: common?.artist };
+  const cover = selectCover(common?.picture);
+  const art = cover ? new Blob([new Uint8Array(cover.data)], { type: cover.format }) : nearby && new Blob([nearby]);
+  if (!art) return about;
   try {
-    const image = await createImageBitmap(new Blob([new Uint8Array(cover.data)], { type: cover.format }));
+    const image = await createImageBitmap(art);
     const small = new OffscreenCanvas(48, 48).getContext('2d')!;
     small.drawImage(image, 0, 0, 48, 48);
-    return { name, tones: palette(small.getImageData(0, 0, 48, 48).data) };
+    return { ...about, art, tones: palette(small.getImageData(0, 0, 48, 48).data) };
   } catch {
-    return { name }; // пошкоджена обкладинка не повинна заважати слухати
+    return about; // пошкоджена обкладинка не повинна заважати слухати
   }
 }
 
@@ -217,14 +299,16 @@ async function calibrate(bytes: Uint8Array<ArrayBuffer>, target: Rhythm): Promis
 }
 
 let loading = 0;
-async function load({ name, bytes }: Track): Promise<void> {
+async function load({ name, bytes, art }: Track): Promise<void> {
   const id = ++loading;
-  const info = await coverTones(bytes).catch(() => ({} as { name?: string; tones?: Rgb[] }));
+  const info = await readInfo(bytes, art);
   if (id !== loading) return; // поки читали теги, відкрили іншу пісню
-  title = info.name ?? name.replace(/\.[^.]+$/, '');
+  const song = info.name ?? name.replace(/\.[^.]+$/, '');
+  title = [song, info.artist].filter(Boolean).join(' — ');
   label.set(title);
   targetTones = info.tones ?? WATER;
   targetClear = info.tones ? 0 : 1;
+  panel.setTrack(song, info.artist ?? '', info.art ?? null, targetTones);
   bands = new Bands();
   rhythm = new Rhythm();
   void calibrate(bytes, rhythm);
@@ -259,14 +343,29 @@ function stop(): void {
 
 function run(action: Action): void {
   if (action === 'toggle') toggle();
-  else if (action === 'stop') stop();
+  else if (action === 'stop') big ? collapse() : stop();
   else if (action === 'next') nx.step(1, false);
   else if (action === 'previous') nx.step(-1, false);
-  // 'expand' чекає на велике вікно: поки що крапля лише тягнеться й повертається.
+  else if (action === 'expand' && !big) open();
 }
+
+const panel = createPanel({
+  toggle, stop, collapse,
+  step: (delta) => nx.step(delta, false),
+  seek: (seconds) => {
+    audio.currentTime = seconds;
+    if (stopped && seconds > 0) { stopped = false; report(); }
+  },
+  volume: setVolume,
+  jump: (index) => nx.jump(index),
+  pin: (pinned) => nx.setPinned(pinned),
+});
+const showTime = () => panel.setTime(audio.currentTime, audio.duration);
+for (const event of ['timeupdate', 'durationchange', 'seeked', 'emptied']) audio.addEventListener(event, showTime);
 
 function setVolume(value: number): void {
   volume = Math.min(1, Math.max(0, value));
+  panel.setVolume(volume);
   // Квадрат ближчий до того, як гучність відчуває вухо; плавно, щоб не клацало.
   output.gain.setTargetAtTime(volume * volume, context.currentTime, 0.015);
 }
@@ -281,6 +380,7 @@ function changeVolume(delta: number): void {
 function report(text = !audio.src ? 'Пісню не відкрито'
   : `${title}, ${!audio.paused ? 'грає' : stopped ? 'зупинено' : 'пауза'}`): void {
   canvas.setAttribute('aria-label', text);
+  panel.setPlaying(!audio.paused);
   nx.setState({ loaded: !!audio.src, playing: !audio.paused });
   wake();
 }
@@ -296,7 +396,7 @@ function inside(e: MouseEvent): boolean {
 }
 
 function setHover(value: boolean): void {
-  if (hover === value) return;
+  if (big || hover === value) return;
   hover = value;
   canvas.style.cursor = value ? 'pointer' : 'default';
   wake();
@@ -305,21 +405,29 @@ function setHover(value: boolean): void {
 let holdTimer = 0;
 let grabbed = { x: 0, y: 0 };
 
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !inside(e)) return;
-  canvas.setPointerCapture(e.pointerId);
+function grab(e: PointerEvent, target: HTMLElement, atOnce = false): void {
+  target.setPointerCapture(e.pointerId);
   // Координати екрана: вікно під час пересування їде разом із мишею.
   gesture.press(e.screenX, e.screenY);
   grabbed = { x: e.screenX, y: e.screenY };
   clearTimeout(holdTimer);
-  holdTimer = window.setTimeout(() => {
+  const loosen = () => {
     if (!gesture.hold()) return;
     body.stretch.speed += 3; // видно, що крапля відлипла
     canvas.style.cursor = 'grabbing';
     nx.moveStart();
     wake();
-  }, HOLD_MS);
+  };
+  if (atOnce) loosen();
+  else holdTimer = window.setTimeout(loosen, HOLD_MS);
   wake();
+}
+canvas.addEventListener('pointerdown', (e) => { if (e.button === 0 && !big && inside(e)) grab(e, canvas); });
+panel.root.addEventListener('pointerdown', (e) => {
+  const at = e.target as HTMLElement;
+  if (e.button !== 0 || !expand.goal || at.closest('button,input,#list')) return;
+  if (panel.listOpen) return panel.closeList(); // клік повз список лише закриває його
+  grab(e, panel.root, at.id === 'grip'); // за ручку вгорі вікно тягнеться одразу
 });
 
 addEventListener('pointermove', (e) => {
@@ -335,28 +443,32 @@ function finish(cancelled: boolean): void {
   canvas.style.cursor = hover ? 'pointer' : 'default';
   if (cancelled) gesture.cancel();
   else {
+    const direction = gesture.direction;
     const action = gesture.release();
-    if (action) run(action);
+    if (action && (!direction || meaning(direction))) run(action);
   }
   wake();
 }
-canvas.addEventListener('pointerup', (e) => {
-  if (e.button !== 0) return;
-  finish(false);
-  setHover(inside(e));
-});
-canvas.addEventListener('pointercancel', () => finish(true));
-canvas.addEventListener('lostpointercapture', () => finish(true));
+for (const target of [canvas, panel.root]) {
+  target.addEventListener('pointerup', (e) => {
+    if (e.button !== 0) return;
+    finish(false);
+    setHover(inside(e));
+  });
+  target.addEventListener('pointercancel', () => finish(true));
+  target.addEventListener('lostpointercapture', () => finish(true));
+}
 document.documentElement.addEventListener('mouseleave', () => { if (gesture.phase === 'idle') setHover(false); });
 
-canvas.addEventListener('contextmenu', (e) => {
+addEventListener('contextmenu', (e) => {
   e.preventDefault();
   finish(true);
   nx.menu();
 });
 addEventListener('wheel', (e) => {
+  if (panel.list.contains(e.target as Node)) return; // список гортається сам
   e.preventDefault();
-  if (inside(e)) changeVolume(-Math.max(-1, Math.min(1, e.deltaY / 100)) * 0.05);
+  if (big || inside(e)) changeVolume(-Math.max(-1, Math.min(1, e.deltaY / 100)) * 0.05);
 }, { passive: false });
 
 // --- клавіатура ---
@@ -366,9 +478,16 @@ const KEYS: Record<string, () => void> = {
   ArrowRight: () => run('next'),
   ArrowLeft: () => run('previous'),
   ArrowDown: () => run('stop'),
-  Escape: () => finish(true),
+  ArrowUp: () => run('expand'),
+  Escape: () => {
+    if (gesture.phase !== 'idle') finish(true);
+    else if (panel.listOpen) panel.closeList();
+    else collapse();
+  },
 };
-canvas.addEventListener('keydown', (e) => {
+addEventListener('keydown', (e) => {
+  // Повзунки й кнопки у фокусі мають власні стрілки, пробіл та Enter.
+  if (e.key !== 'Escape' && (e.target as Element).closest?.('input,button')) return;
   if (e.key === '+' || e.key === '=') return changeVolume(0.05);
   if (e.key === '-') return changeVolume(-0.05);
   if (e.repeat || !KEYS[e.key]) return;
@@ -386,10 +505,13 @@ addEventListener('drop', (e) => {
 });
 
 addEventListener('resize', wake);
-nx.onRoom((r) => { room = r; wake(); });
+nx.onPlace((next) => { place = next; wake(); });
 label.set('Перетягни сюди пісню');
 nx.onTrack((track) => void load(track));
 nx.onToggle(toggle);
+nx.onQueue(panel.setQueue);
+nx.onPinned(panel.setPinned);
+panel.setTrack('Пісню не відкрито', 'Перетягни сюди файл або папку', null, WATER);
 nx.onQueueEnd(stop);
 report();
 nx.ready();

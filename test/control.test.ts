@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { place } from '../src/main/place.ts';
+import { layoutDrop, layoutPanel } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
 import { Body } from '../src/renderer/body.ts';
@@ -58,18 +58,32 @@ test('черга гортається по колу, а сама закінчу�
   assert.equal(q.step(1, true), undefined);
   assert.equal(q.step(1, false), 'a');
   assert.equal(q.step(-1, false), 'c');
+  assert.equal(q.jump(1), 'b');
+  assert.equal(q.jump(9), undefined);
+  assert.equal(q.info.at, 1);
 });
 
-test('крапля не тікає за екран і прилипає до краю', () => {
+test('крапля не тікає за екран, а програвач завжди вміщається', () => {
   const area = { x: 0, y: 30, width: 1000, height: 700 };
-  const center = (x: number, y: number) => {
-    const p = place(x, y, WINDOW_W, WINDOW_H, 36, area);
-    return [p.x + WINDOW_W / 2, p.y + WINDOW_H / 2];
-  };
-  assert.deepEqual(center(-900, -900), [42, 72]);
-  assert.deepEqual(center(5000, 5000), [958, 688]);
-  assert.deepEqual(center(330, 280), [500, 400]);
-  assert.deepEqual(center(-120, 280), [42, 400], 'близько до краю — прилипає');
+  const at = (x: number, y: number) => layoutDrop({ x, y }, area);
+  assert.deepEqual(at(-900, -900).drop, { x: 42, y: 72 });
+  assert.deepEqual(at(5000, 5000).drop, { x: 958, y: 688 });
+  assert.deepEqual(at(500, 600), { drop: { x: 500, y: 600 }, middle: { x: 500, y: 406 } });
+  assert.deepEqual(at(50, 400).drop, { x: 42, y: 400 }, 'близько до краю — прилипає');
+  for (const [x, y] of [[0, 0], [999, 0], [0, 999], [999, 999], [500, 80]]) {
+    const { drop, middle } = at(x, y);
+    assert.ok(middle.x - 170 >= 0 && middle.x + 170 <= 1000 && middle.y - 230 >= 30 && middle.y + 230 <= 730);
+    // Крапля з розмахом коливань не виходить за вікно.
+    assert.ok(Math.abs(drop.x - middle.x) + 36 + 20 <= WINDOW_W / 2 && Math.abs(drop.y - middle.y) + 36 + 50 <= WINDOW_H / 2);
+  }
+});
+
+test('після пересування програвача крапля згортається без стрибка', () => {
+  const area = { x: 0, y: 30, width: 1000, height: 700 };
+  for (const [x, y] of [[500, 380], [0, 0], [999, 999], [300, 300]]) {
+    const panel = layoutPanel({ x, y }, area);
+    assert.deepEqual(layoutDrop(panel.drop, area).middle, panel.middle);
+  }
 });
 
 test('на удар крапля підстрибує й повертається', () => {
