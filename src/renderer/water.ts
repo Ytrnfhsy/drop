@@ -1,4 +1,5 @@
 import { NODES } from './contour.ts';
+import { roundness } from '../shared.ts';
 import type { Rgb } from './palette.ts';
 
 const VERTEX = `#version 300 es
@@ -7,7 +8,14 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uSize;      // розмір полотна, фізичні пікселі
-uniform float uRadius;   // фізичні пікселі
+uniform vec2 uHalf;      // півширина й піввисота, фізичні пікселі
+uniform float uRound;    // 2 — еліпс, більше — м'якша коробка
+uniform float uOpen;     // 1 — розкрита, з назвою
+uniform vec2 uCenter;    // зсув від середини, y вниз
+uniform float uSwirl;    // поворот кольорів, радіани
+uniform float uLevel;    // гучність 0..1
+uniform float uShow;     // видимість рівня гучності
+uniform float uDull;     // 1 — зупинено, колір зблід
 uniform float uClear;    // 1 — прозора вода без обкладинки
 uniform vec3 uTone[3];
 uniform float uOffset[${NODES}];
@@ -20,19 +28,30 @@ float offsetAt(float angle){
   return b+.5*t*(c-a+t*(2.*a-5.*b+4.*c-d+t*(3.*(b-c)+d-a)));
 }
 void main(){
-  vec2 p=gl_FragCoord.xy-uSize*.5; p.y=-p.y;   // y вниз, як на екрані
+  vec2 p=gl_FragCoord.xy-uSize*.5; p.y=-p.y; p-=uCenter;   // y вниз, як на екрані
   float dist=length(p);
-  float edge=uRadius*(1.+offsetAt(atan(p.y,p.x)));
-  float cover=clamp(edge-dist+.5,0.,1.);
+  vec2 dir=dist>0.?p/dist:vec2(1.,0.);
+  float edge=pow(pow(abs(dir.x)/uHalf.x,uRound)+pow(abs(dir.y)/uHalf.y,uRound),-1./uRound)+uHalf.y*offsetAt(atan(p.y,p.x));
+  float gap=edge-dist;
+  float cover=clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),.5)+.5,0.,1.);
   if(cover<=0.){color=vec4(0.);return;}
   float q=min(dist/edge,1.);
   float z=sqrt(1.-q*q);
-  vec3 n=vec3(dist>0.?p/dist*q:vec2(0.),z);
+  vec2 e=p/uHalf; // розтягнута крапля освітлена так само, як кругла
+  vec3 n=vec3(dist>0.?normalize(e)*q:vec2(0.),z);
 
   // Тони обкладинки, викривлені товщею води.
-  vec2 u=n.xy*(.65+.35*z);
+  float cs=cos(uSwirl),sn=sin(uSwirl);
+  vec2 u=mat2(cs,sn,-sn,cs)*n.xy*(.65+.35*z);
   vec3 c=mix(uTone[0],uTone[1],smoothstep(-.35,1.,u.y*.8-u.x*.35));
   c=mix(c,uTone[2],smoothstep(.75,.0,length(u-vec2(-.62,.25)))*.85);
+
+  // Гучність: крапля наповнена, як склянка.
+  float surface=(1.-2.*uLevel)+.05*sin(p.x/uHalf.y*5.);
+  c=mix(c,mix(c*.55,mix(c,vec3(1.),.42),smoothstep(-.03,.03,e.y-surface)),uShow);
+  c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*.6+.35,uDull*.85);
+
+  c=mix(c,c*.5,uOpen*smoothstep(1.,.5,q)); // під назвою темніше, щоб її було легко читати
 
   float through=max(dot(n.xy,vec2(.6,.8)),0.);          // світло, що пройшло крізь краплю
   c+=(vec3(1.)-c)*through*through*.42*smoothstep(1.,.8,q);
@@ -44,12 +63,26 @@ void main(){
   float light=clamp(rim*.55+spec*.55+pane,0.,1.);
   c=mix(c,vec3(1.),light);
 
-  float body=mix(.96,mix(.38,.88,smoothstep(.35,1.,q)),uClear);
+  float body=mix(.96,mix(.38,.88,smoothstep(.35,1.,q)),uClear)*(1.-.35*uDull);
+  body=mix(body,.96,uOpen*.75);
   float a=max(body,light)*cover;
   color=vec4(c*a,a);
 }`;
 
-export interface Scene { radius: number; clear: number; tones: Rgb[]; offset: Float32Array }
+export interface Scene {
+  hx: number;
+  hy: number;
+  open: number;
+  x: number;
+  y: number;
+  swirl: number;
+  level: number;
+  show: number;
+  dull: number;
+  clear: number;
+  tones: Rgb[];
+  outline: Float32Array;
+}
 
 type Draw = (s: Scene) => void;
 
@@ -91,19 +124,29 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
   gl.useProgram(program);
   gl.bindVertexArray(gl.createVertexArray());
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const [uSize, uRadius, uClear, uTone, uOffset] = ['uSize', 'uRadius', 'uClear', 'uTone', 'uOffset'].map(at);
+  const [uSize, uCenter, uTone, uOffset] = ['uSize', 'uCenter', 'uTone', 'uOffset'].map(at);
+  const [uHalf, uRound, uOpen] = ['uHalf', 'uRound', 'uOpen'].map(at);
+  const [uClear, uSwirl, uLevel, uShow, uDull] =
+    ['uClear', 'uSwirl', 'uLevel', 'uShow', 'uDull'].map(at);
 
-  return ({ radius, clear, tones, offset }) => {
+  return (s) => {
     const scale = devicePixelRatio;
     const w = Math.round(canvas.clientWidth * scale);
     const h = Math.round(canvas.clientHeight * scale);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.uniform2f(uSize, w, h);
-    gl.uniform1f(uRadius, radius * scale);
-    gl.uniform1f(uClear, clear);
-    gl.uniform3fv(uTone, tones.flat());
-    gl.uniform1fv(uOffset, offset);
+    gl.uniform2f(uCenter, s.x * scale, s.y * scale);
+    gl.uniform2f(uHalf, s.hx * scale, s.hy * scale);
+    gl.uniform1f(uRound, roundness(s.hx, s.hy));
+    gl.uniform1f(uOpen, s.open);
+    gl.uniform1f(uClear, s.clear);
+    gl.uniform1f(uSwirl, s.swirl);
+    gl.uniform1f(uLevel, s.level);
+    gl.uniform1f(uShow, s.show);
+    gl.uniform1f(uDull, s.dull);
+    gl.uniform3fv(uTone, s.tones.flat());
+    gl.uniform1fv(uOffset, s.outline);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }

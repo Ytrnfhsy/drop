@@ -1,16 +1,30 @@
+import { edgeAt, type Reach } from '../shared.ts';
+
 export interface Rect { x: number; y: number; width: number; height: number }
 
-/** Коло з рядків-прямокутників: саме так X11 описує форму вікна. */
-export function circleRects(size: number, radius: number): Rect[] {
-  const c = size / 2;
-  const r = Math.min(radius, c);
+/** Контур краплі з рядків-прямокутників: саме так X11 описує форму вікна. */
+export function dropRects(w: number, h: number, { hx, hy, shift }: Reach): Rect[] {
+  const cx = w / 2 + shift;
+  const cy = h / 2;
   const rects: Rect[] = [];
-  for (let y = Math.floor(c - r); y < Math.ceil(c + r); y++) {
-    const dy = y + 0.5 - c;
-    const half = Math.sqrt(Math.max(0, r * r - dy * dy));
-    const x = Math.floor(c - half);
-    const width = Math.ceil(c + half) - x;
-    if (width > 0) rects.push({ x, y, width, height: 1 });
+  for (let y = Math.max(0, Math.floor(cy - hy)); y < Math.min(h, Math.ceil(cy + hy)); y++) {
+    const half = halfWidth(y + 0.5 - cy, hx, hy);
+    const x = Math.max(0, Math.floor(cx - half));
+    const width = Math.min(w, Math.ceil(cx + half)) - x;
+    if (half > 0 && width > 0) rects.push({ x, y, width, height: 1 });
   }
   return rects;
+}
+
+/** Півширина контуру на висоті `dy`: шукаємо поділом навпіл. */
+function halfWidth(dy: number, hx: number, hy: number): number {
+  let low = 0;
+  let high = hx;
+  if (Math.abs(dy) >= hy) return 0;
+  for (let i = 0; i < 12; i++) {
+    const x = (low + high) / 2;
+    const d = Math.hypot(x, dy) || 1;
+    if (d < edgeAt(x / d, dy / d, hx, hy)) low = x; else high = x;
+  }
+  return high;
 }

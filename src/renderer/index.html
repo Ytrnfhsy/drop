@@ -6,11 +6,24 @@
 <title>NX Крапля</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
-canvas{display:block;width:100vw;height:100vh;outline:none}
+canvas{display:block;width:100vw;height:100vh;outline:none;touch-action:none}
+#sign{position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0}
+#sign svg{position:absolute;left:-15px;top:-15px;width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgb(0 20 30/.65))}
+#sign b{position:absolute;left:-30px;top:-12px;width:60px;text-align:center;font:600 18px/24px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgb(0 20 30/.75)}
+#title{position:fixed;left:50%;top:50%;width:124px;height:24px;margin:-12px 0 0 -62px;overflow:hidden;pointer-events:none;opacity:0;
+  font:600 14px/24px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgb(0 20 30/.8);white-space:nowrap;text-align:center}
+#title.long{text-align:left;mask-image:linear-gradient(90deg,transparent,#000 12px,#000 112px,transparent)}
+#title span{display:inline-block}
+#title.long span{padding:0 28px 0 12px}
+#title.long.run span{animation:run var(--time) linear infinite}
+@keyframes run{0%,15%{transform:none}100%{transform:translateX(-100%)}}
+@media(prefers-reduced-motion:reduce){#title.long.run span{animation:none}}
 </style>
 </head>
 <body>
 <canvas id="drop" tabindex="0" role="button" aria-label="Пісню не відкрито"></canvas>
+<div id="title" aria-hidden="true"></div>
+<div id="sign" aria-hidden="true"></div>
 <script type="module" src="drop.js"></script>
 </body>
 </html>

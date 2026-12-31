@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { circleRects } from '../src/main/shape.ts';
+import { dropRects } from '../src/main/shape.ts';
 import { Bands, SILENCE, type Levels } from '../src/renderer/bands.ts';
-import { Contour, NODES } from '../src/renderer/contour.ts';
+import { contains, Contour, NODES } from '../src/renderer/contour.ts';
 import { palette, WATER, type Rgb } from '../src/renderer/palette.ts';
 import { MAX_SWELL } from '../src/shared.ts';
 
@@ -68,8 +68,12 @@ test('поверхня стійка, не виходить за межі й за
 
 test('точка всередині та зовні краплі', () => {
   const c = new Contour();
-  assert.ok(c.contains(0, 27, 28));
-  assert.ok(!c.contains(21, 21, 28));
+  const calm = c.outline(0, 0, 0);
+  assert.ok(contains(calm, 0, 27, 28, 28));
+  assert.ok(!contains(calm, 21, 21, 28, 28));
+  const pulled = c.outline(0, 0, 0.85); // носик праворуч
+  assert.ok(contains(pulled, 50, 0, 28, 28));
+  assert.ok(!contains(pulled, -28, 0, 28, 28));
 });
 
 test('палітра бере головні тони обкладинки', () => {
@@ -94,8 +98,15 @@ test('чорна, прозора й одноколірна обкладинки 
 });
 
 test('форма вікна — коло, кути вільні для кліків', () => {
-  const rects = circleRects(112, 35);
+  const rects = dropRects(112, 112, { hx: 35, hy: 35, shift: 0 });
   const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
   assert.ok(hit(56, 56) && hit(56, 22) && hit(90, 56));
   assert.ok(!hit(28, 28) && !hit(2, 56) && !hit(110, 110));
+});
+
+test('розкрита форма ширша й зсувається разом із краплею', () => {
+  const rects = dropRects(340, 200, { hx: 76, hy: 42, shift: -40 });
+  const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y === r.y);
+  assert.ok(hit(130, 100) && hit(58, 100) && hit(204, 100));
+  assert.ok(!hit(50, 100) && !hit(212, 100) && !hit(58, 62));
 });

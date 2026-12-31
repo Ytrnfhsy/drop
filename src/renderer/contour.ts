@@ -1,4 +1,4 @@
-import { MAX_SWELL } from '../shared.ts';
+import { edgeAt, MAX_SWELL } from '../shared.ts';
 import type { Levels } from './bands.ts';
 
 export const NODES = 64;
@@ -6,7 +6,7 @@ const STEP = 1 / 120;
 const STIFFNESS = 620;
 const TENSION = 1500;
 const DAMPING = 21;
-const LIMIT = 0.27;
+const LIMIT = 0.36;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Плавний горб навколо напрямку `at`; кути ростуть за годинниковою, вниз — π/2. */
@@ -46,7 +46,7 @@ export class Contour {
     let mean = 0;
     // Сильні удари м'яко впираються в межу, а форма горба лишається округлою.
     const soft = (v: number) => LIMIT * Math.tanh(v / LIMIT);
-    const bass = soft(l.bass), left = soft(0.8 * l.lowMid), right = soft(0.8 * l.highMid), high = soft(0.5 * l.high);
+    const bass = soft(1.1 * l.bass), left = soft(l.lowMid), right = soft(l.highMid), high = soft(0.6 * l.high);
     for (let i = 0; i < NODES; i++) {
       const ripple = Math.cos(ANGLES[i] * 9 + this.time * 11);
       pull[i] = bass * DOWN[i] + left * LEFT[i] + right * RIGHT[i] + high * UP[i] * (0.5 + 0.7 * ripple);
@@ -65,9 +65,21 @@ export class Contour {
     }
   }
 
-  /** Чи лежить точка (відносно центра) всередині краплі. */
-  contains(x: number, y: number, radius: number): boolean {
-    const i = Math.round(((Math.atan2(y, x) / (Math.PI * 2) + 1) % 1) * NODES) % NODES;
-    return Math.hypot(x, y) <= radius * (1 + this.offset[i]);
+  /**
+   * Повна форма: музика, розтяг удару та потягування за мишею.
+   * `pull` — довжина витягнутого «носика» в частках піввисоти.
+   */
+  outline(stretch: number, angle: number, pull: number): Float32Array {
+    return this.offset.map((o, i) => {
+      const nose = pull * (1.12 * lobe(ANGLES[i], angle, 0.52) - 0.12);
+      return Math.max(-0.45, o - stretch * Math.cos(2 * ANGLES[i]) + nose);
+    });
   }
+}
+
+/** Чи лежить точка (відносно центра краплі) всередині контуру. */
+export function contains(outline: Float32Array, x: number, y: number, hx: number, hy: number): boolean {
+  const i = Math.round(((Math.atan2(y, x) / (Math.PI * 2) + 1) % 1) * NODES) % NODES;
+  const d = Math.hypot(x, y);
+  return d === 0 || d <= edgeAt(x / d, y / d, hx, hy) + hy * outline[i];
 }
