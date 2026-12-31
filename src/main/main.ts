@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { hasAutostart, setAutostart } from './autostart.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
 import { Memory } from './memory.ts';
@@ -22,7 +23,8 @@ const wrongPlatform = process.platform === 'linux'
   && app.commandLine.getSwitchValue('ozone-platform') !== 'x11';
 
 if (wrongPlatform) {
-  app.relaunch({ args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  // AppImage розпаковується в тимчасову теку, що зникає разом із процесом, тож запускаємо сам файл.
+  app.relaunch({ execPath: process.env.APPIMAGE ?? process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
   app.exit(0);
 } else if (!app.requestSingleInstanceLock()) {
   app.quit(); // пісню з аргументів відкриє вже запущена крапля
@@ -39,7 +41,7 @@ function run(): void {
   let state: PlayerState = { loaded: false, playing: false };
   let onTop = true;
   let big = false;
-  let layout: Layout = { drop: { x: 0, y: 0 }, middle: { x: 0, y: 0 } };
+  let layout: Layout = { drop: { x: 0, y: 0 }, panel: { x: 0, y: 0 }, window: { x: 0, y: 0 } };
 
   const memory = new Memory(join(app.getPath('userData'), 'memory.json'));
   const queue = new Queue();
@@ -205,9 +207,20 @@ function run(): void {
     if (e.sender === menu?.webContents) return e.sender.send('menu-open', menuState);
     e.sender.send('settings', memory.now.settings);
     e.sender.send('pinned', onTop);
+    e.sender.send('autostart', app.isPackaged ? hasAutostart(autostart) : null);
     panel?.setAlwaysOnTop(onTop);
     panel?.show();
   });
+  // Має сенс лише для встановленого плеєра, а не запущеного з теки з кодом.
+  const autostart = join(app.getPath('appData'), 'autostart', 'nx-player.desktop');
+  ipcMain.on('set-autostart', (_e, on: unknown) => {
+    if (!app.isPackaged) return;
+    try { setAutostart(autostart, process.env.APPIMAGE ?? process.execPath, !!on); } catch (e) {
+      dialog.showErrorBox('Не вдалося змінити автозапуск', (e as Error).message);
+    }
+    panel?.webContents.send('autostart', hasAutostart(autostart));
+  });
+
   ipcMain.on('change-settings', (_e, raw: unknown) => {
     const settings = cleanSettings(raw);
     const resized = settings.size !== memory.now.settings.size;
@@ -232,19 +245,20 @@ function run(): void {
   function arrange(next: Layout): void {
     layout = next;
     memory.set({ drop: next.drop });
-    const { drop, middle } = next;
+    const { drop, panel, window } = next;
     const a = areaAt(drop);
     const place: Place = {
-      x: drop.x - middle.x, y: drop.y - middle.y,
+      x: drop.x - window.x, y: drop.y - window.y,
+      panel: { x: panel.x - window.x, y: panel.y - window.y },
       left: drop.x - a.x, right: a.x + a.width - drop.x, top: drop.y - a.y,
     };
-    win?.setPosition(middle.x - WINDOW_W / 2, middle.y - WINDOW_H / 2);
+    win?.setPosition(window.x - WINDOW_W / 2, window.y - WINDOW_H / 2);
     win?.webContents.send('place', place);
   }
 
   /** Перевіряє місце наново: змінився екран або розмір краплі. */
   function settle(): void {
-    arrange(big ? layoutPanel(layout.middle, areaAt(layout.middle), radius()) : layoutDrop(layout.drop, areaAt(layout.drop), radius()));
+    arrange(big ? layoutPanel(layout.panel, areaAt(layout.panel), radius()) : layoutDrop(layout.drop, areaAt(layout.drop), radius()));
   }
 
   app.on('second-instance', (_e, argv, cwd) => {
@@ -281,7 +295,7 @@ function run(): void {
   ipcMain.on('move-start', () => { start = layout; });
   ipcMain.on('move-by', (_e, dx: number, dy: number) => {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    const origin = big ? start.middle : start.drop;
+    const origin = big ? start.panel : start.drop;
     const wish = { x: origin.x + dx, y: origin.y + dy };
     arrange((big ? layoutPanel : layoutDrop)(wish, areaAt(wish), radius()));
   });
@@ -305,7 +319,7 @@ function run(): void {
     const drop = memory.now.drop ?? { x: a.x + a.width - inset, y: a.y + a.height - inset };
     layout = layoutDrop(drop, areaAt(drop), radius()); // екран могли від'єднати
     win = new BrowserWindow({
-      x: layout.middle.x - WINDOW_W / 2, y: layout.middle.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
+      x: layout.window.x - WINDOW_W / 2, y: layout.window.y - WINDOW_H / 2, width: WINDOW_W, height: WINDOW_H,
       title: 'NX Крапля',
       show: false, frame: false, transparent: true, hasShadow: false,
       resizable: false, maximizable: false, fullscreenable: false,

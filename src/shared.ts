@@ -37,7 +37,15 @@ export interface Reach { hx: number; hy: number; x: number; y: number; columns: 
 /** Смуга, якою зараз літає маленька крапля. */
 export interface Column { x: number; y: number; width: number; height: number }
 /** Де крапля стоїть відносно середини вікна та скільки від неї до країв екрана. */
-export interface Place { x: number; y: number; left: number; right: number; top: number }
+export interface Place {
+  x: number;
+  y: number;
+  /** Середина розкритого програвача відносно середини вікна. */
+  panel: { x: number; y: number };
+  left: number;
+  right: number;
+  top: number;
+}
 
 export interface Track {
   /** Номер відкриття: за ним видно, про яку пісню прийшло повідомлення. */
@@ -69,6 +77,9 @@ export interface PlayerState {
 export interface Bridge {
   onSettings(cb: (settings: Settings) => void): void;
   changeSettings(settings: Settings): void;
+  /** null — плеєр запущено не зі встановленого пакунка. */
+  onAutostart(cb: (on: boolean | null) => void): void;
+  setAutostart(on: boolean): void;
   shareLook(look: Look): void;
   onLook(cb: (look: Look) => void): void;
   /** Просить показати віконце налаштувань. */

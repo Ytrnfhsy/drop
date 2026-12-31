@@ -35,6 +35,7 @@ for (const key of SLIDERS) {
 }
 $('resume').onclick = () => change({ resume: !now.resume });
 $('pinned').onclick = () => nx.setPinned($('pinned').getAttribute('aria-pressed') !== 'true');
+$('autostart').onclick = () => nx.setAutostart($('autostart').getAttribute('aria-pressed') !== 'true');
 $('reset').onclick = () => { change(DEFAULTS); nx.setPinned(true); };
 
 if (location.hash === '#left') root.style.setProperty('--from', '0%');
@@ -47,6 +48,10 @@ $('close').onclick = close;
 addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
 nx.onLook((look) => wear(root, look));
+nx.onAutostart((on) => {
+  $('autostart-row').hidden = on === null;
+  press('autostart', on === true);
+});
 nx.onSettings(show);
 nx.onPinned((pinned) => press('pinned', pinned));
 nx.pageReady();

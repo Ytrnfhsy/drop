@@ -8,7 +8,8 @@
     "build": "node build.mjs",
     "start": "npm run build && electron . --ozone-platform=x11",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "package": "npm run build && electron-builder --linux deb rpm AppImage --x64 --publish never"
   },
   "engines": {
     "node": ">=22.18"
@@ -16,11 +17,56 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "electron": "45.8.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "0.28.2",
     "music-metadata": "13.11.0",
     "typescript": "7.1.2"
   },
   "dependencies": {
     "koffi": "^3.6.0"
+  },
+  "homepage": "https://github.com/ytrnfhsy/nx-player",
+  "author": "ytrnfhsy",
+  "desktopName": "nx-player.desktop",
+  "build": {
+    "appId": "io.github.ytrnfhsy.nx-player",
+    "npmRebuild": false,
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "electronLanguages": [
+      "uk",
+      "en-US"
+    ],
+    "artifactName": "nx-player-${version}-${arch}.${ext}",
+    "linux": {
+      "executableName": "nx-player",
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "synopsis": "Аудіоплеєр-крапля",
+      "maintainer": "ytrnfhsy <ytrnfhsy@users.noreply.github.com>",
+      "mimeTypes": [
+        "audio/mpeg",
+        "audio/flac",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/opus",
+        "audio/mp4",
+        "inode/directory"
+      ],
+      "desktop": {
+        "entry": {
+          "Name": "NX Крапля",
+          "GenericName": "Аудіоплеєр",
+          "Comment": "Крапля води, що пульсує від музики",
+          "Categories": "AudioVideo;Audio;Player;",
+          "Keywords": "музика;плеєр;music;player;"
+        }
+      }
+    }
   }
 }

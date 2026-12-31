@@ -183,23 +183,23 @@ function tick(now: number): void {
 
 /** Центр краплі відносно середини вікна. Розкрита стрибає менше, щоб назва читалась. */
 function center(): { x: number; y: number } {
-  const from = place ?? { x: 0, y: 0 };
+  const from = place ?? { x: 0, y: 0, panel: { x: 0, y: 0 } };
   const k = expand.value;
   // Велике вікно трохи піддається за мишею, показуючи, що жест помічено.
   const lean = big && gesture.phase === 'pulling' ? 14 / Math.max(60, Math.hypot(gesture.dx, gesture.dy)) : 0;
   const calmer = 1 - 0.6 * Math.min(1, Math.max(0, (hx.value / settings.size - RADIUS) / (OPEN_X - RADIUS)));
   return {
-    x: mix(from.x + shift.value + body.x.value * calmer, gesture.dx * lean, k),
-    y: mix(from.y + body.y.value * calmer, gesture.dy * lean, k),
+    x: mix(from.x + shift.value + body.x.value * calmer, from.panel.x + gesture.dx * lean, k),
+    y: mix(from.y + body.y.value * calmer, from.panel.y + gesture.dy * lean, k),
   };
 }
 
 const scaled = (l: Levels, k: number): Levels =>
   ({ bass: l.bass * k, lowMid: l.lowMid * k, highMid: l.highMid * k, high: l.high * k });
 
-/** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
 /** Скільки місця над центром краплі треба для найвищого стрибка. */
 const dropRoom = () => settings.size * (RADIUS + 34 + (MAX_HEIGHT + 14) * Math.max(1, settings.jumps));
+/** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
 function host(): Host {
   return {
     hx: hx.value * body.size.value, hy: hy.value * body.size.value,
@@ -231,7 +231,7 @@ function updateReach(settled: boolean): void {
   const from = place!;
   const next: Reach = big
     ? expand.goal && expand.still(0.01) && gesture.phase === 'idle'
-      ? { hx: PANEL_W / 2, hy: PANEL_H / 2, round: 14, x: 0, y: 0, columns: [] }
+      ? { hx: PANEL_W / 2, hy: PANEL_H / 2, round: 14, ...from.panel, columns: [] }
       : { hx: WINDOW_W, hy: WINDOW_H, x: 0, y: 0, columns: [] }
     : gesture.phase !== 'idle' || Math.abs(pull.value) > 0.02
       ? { hx: DROP_W / 2 * settings.size + Math.abs(shift.goal), hy: DROP_H / 2 * settings.size, x: from.x + shift.goal, y: from.y, columns: [] }

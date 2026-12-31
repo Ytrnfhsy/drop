@@ -1,49 +1,66 @@
-import { PANEL_H, PANEL_W, RADIUS } from '../shared.ts';
+import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W } from '../shared.ts';
 import { LIMITS } from '../settings.ts';
 import type { Rect } from './shape.ts';
 
 const SNAP = 18;
-const MARGIN = 6;
 
 export interface Point { x: number; y: number }
 export interface Layout {
   /** Центр краплі на екрані. */
   drop: Point;
-  /** Середина вікна на екрані, вона ж середина розкритого програвача. */
-  middle: Point;
+  /** Середина розкритого програвача на екрані. */
+  panel: Point;
+  /** Середина самого вікна з прозорими полями. */
+  window: Point;
 }
 
 /** Тримає відрізок із піврозміром `half` у межах екрана; за потреби прилипає до краю. */
-function keep(at: number, half: number, from: number, length: number, snap: number): number {
-  const low = from + MARGIN + half;
-  const high = from + length - MARGIN - half;
-  if (at < low + snap) return low;
-  if (at > high - snap) return high;
+function keep(at: number, half: number, from: number, length: number, snap: number, margin = 0): number {
+  const low = from + margin + half;
+  const high = from + length - margin - half;
+  if (at < low + snap) return Math.round(low);
+  if (at > high - snap) return Math.round(high);
   return Math.round(at);
+}
+
+/** Крапля на ударі роздувається, тож до краю екрана їй треба трохи місця. */
+const breath = (radius: number) => radius * 0.4;
+
+/**
+ * Багато робочих столів не пускають вікно за край екрана, і прозорі поля не давали б
+ * програвачу до нього дійти. Тому вікно завжди в межах екрана, а міняється місце в ньому.
+ */
+function windowFor(panel: Point, area: Rect): Point {
+  return {
+    x: keep(panel.x, WINDOW_W / 2, area.x, area.width, 0),
+    y: keep(panel.y, WINDOW_H / 2, area.y, area.height, 0),
+  };
 }
 
 /**
  * Розкладка за бажаним місцем краплі. Програвач розкривається вгору від неї,
- * тож середина вікна стоїть над краплею, але біля країв екрана відступає всередину.
+ * але біля країв екрана відступає всередину.
  */
 export function layoutDrop(wish: Point, area: Rect, radius = RADIUS): Layout {
-  const drop = { x: keep(wish.x, radius, area.x, area.width, SNAP), y: keep(wish.y, radius, area.y, area.height, SNAP) };
-  return {
-    drop,
-    middle: {
-      x: keep(drop.x, PANEL_W / 2, area.x, area.width, 0),
-      y: keep(drop.y + radius - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0),
-    },
+  const drop = {
+    x: keep(wish.x, radius, area.x, area.width, SNAP, breath(radius)),
+    y: keep(wish.y, radius, area.y, area.height, SNAP, breath(radius)),
   };
+  const panel = {
+    x: keep(drop.x, PANEL_W / 2, area.x, area.width, 0),
+    y: keep(drop.y + radius - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0),
+  };
+  return { drop, panel, window: windowFor(panel, area) };
 }
 
 /** Розкладка за бажаним місцем розкритого програвача; згорнеться він униз посередині. */
 export function layoutPanel(wish: Point, area: Rect, radius = RADIUS): Layout {
-  const middle = {
+  const panel = {
     x: keep(wish.x, PANEL_W / 2, area.x, area.width, SNAP),
     y: keep(wish.y, PANEL_H / 2, area.y, area.height, SNAP),
   };
-  return { middle, drop: { x: middle.x, y: middle.y + PANEL_H / 2 - radius } };
+  const y = keep(panel.y + PANEL_H / 2 - radius, radius, area.y, area.height, 0, breath(radius));
+  return { panel, drop: { x: panel.x, y }, window: windowFor(panel, area) };
 }
 
 const GAP = 30;
@@ -52,7 +69,7 @@ export function placeBeside(drop: Point, area: Rect): Point {
   const reach = RADIUS * LIMITS.size[1] + GAP;
   const left = drop.x - reach - PANEL_W;
   return {
-    x: Math.round(left >= area.x + MARGIN ? left : drop.x + reach),
+    x: Math.round(left >= area.x ? left : drop.x + reach),
     y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0) - PANEL_H / 2,
   };
 }

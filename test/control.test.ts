@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
+import { desktopEntry, hasAutostart, setAutostart } from '../src/main/autostart.ts';
 import { Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
@@ -68,27 +69,30 @@ test('черга гортається по колу, а сама закінчу�
   assert.equal(q.info.at, 1);
 });
 
-test('крапля не тікає за екран, а програвач завжди вміщається', () => {
+test('крапля не тікає за екран, а програвач і вікно завжди вміщаються', () => {
   const area = { x: 0, y: 30, width: 1000, height: 700 };
   const at = (x: number, y: number) => layoutDrop({ x, y }, area);
-  assert.deepEqual(at(-900, -900).drop, { x: 42, y: 72 });
-  assert.deepEqual(at(5000, 5000).drop, { x: 958, y: 688 });
-  assert.deepEqual(at(500, 600), { drop: { x: 500, y: 600 }, middle: { x: 500, y: 406 } });
-  assert.deepEqual(at(50, 400).drop, { x: 42, y: 400 }, 'близько до краю — прилипає');
+  assert.deepEqual(at(-900, -900).drop, { x: 50, y: 80 });
+  assert.deepEqual(at(5000, 5000).drop, { x: 950, y: 680 });
+  assert.deepEqual(at(500, 600), { drop: { x: 500, y: 600 }, panel: { x: 500, y: 406 }, window: { x: 500, y: 406 } });
+  assert.deepEqual(at(60, 400).drop, { x: 50, y: 400 }, 'близько до краю — прилипає');
   for (const [x, y] of [[0, 0], [999, 0], [0, 999], [999, 999], [500, 80]]) {
-    const { drop, middle } = at(x, y);
-    assert.ok(middle.x - 170 >= 0 && middle.x + 170 <= 1000 && middle.y - 230 >= 30 && middle.y + 230 <= 730);
-    // Крапля з розмахом коливань не виходить за вікно.
-    assert.ok(Math.abs(drop.x - middle.x) + 36 + 20 <= WINDOW_W / 2 && Math.abs(drop.y - middle.y) + 36 + 50 <= WINDOW_H / 2);
+    const { panel, window } = at(x, y);
+    assert.ok(panel.x - 170 >= 0 && panel.x + 170 <= 1000 && panel.y - 230 >= 30 && panel.y + 230 <= 730);
+    assert.ok(inside(window, area));
   }
 });
 
-test('після пересування програвача крапля згортається без стрибка', () => {
+const inside = (w: { x: number; y: number }, a: { x: number; y: number; width: number; height: number }) =>
+  w.x - WINDOW_W / 2 >= a.x && w.x + WINDOW_W / 2 <= a.x + a.width && w.y - WINDOW_H / 2 >= a.y && w.y + WINDOW_H / 2 <= a.y + a.height;
+
+test('програвач доходить до самих країв екрана, а вікно за них не виходить', () => {
   const area = { x: 0, y: 30, width: 1000, height: 700 };
-  for (const [x, y] of [[500, 380], [0, 0], [999, 999], [300, 300]]) {
-    const panel = layoutPanel({ x, y }, area);
-    assert.deepEqual(layoutDrop(panel.drop, area).middle, panel.middle);
-  }
+  const low = layoutPanel({ x: -500, y: -500 }, area);
+  assert.deepEqual([low.panel.x - 170, low.panel.y - 230], [0, 30]);
+  const high = layoutPanel({ x: 5000, y: 5000 }, area);
+  assert.deepEqual([high.panel.x + 170, high.panel.y + 230], [1000, 730]);
+  assert.ok(inside(low.window, area) && inside(high.window, area));
 });
 
 test('на удар крапля підстрибує й повертається', () => {
@@ -134,10 +138,10 @@ test('найбільша крапля теж не виходить за вікн
   const area = { x: 0, y: 30, width: 1000, height: 700 };
   const radius = 36 * 1.4;
   for (const [x, y] of [[0, 0], [999, 0], [0, 999], [999, 999], [500, 80], [500, 400]]) {
-    const { drop, middle } = layoutDrop({ x, y }, area, radius);
+    const { drop, window } = layoutDrop({ x, y }, area, radius);
     assert.ok(drop.x - radius >= 0 && drop.x + radius <= 1000 && drop.y - radius >= 30 && drop.y + radius <= 730);
-    assert.ok(Math.abs(drop.x - middle.x) + radius * 1.4 <= WINDOW_W / 2 && Math.abs(drop.y - middle.y) + radius * 1.4 <= WINDOW_H / 2);
-    assert.deepEqual(layoutDrop(layoutPanel(middle, area, radius).drop, area, radius).middle, layoutPanel(middle, area, radius).middle);
+    // Роздута крапля (з округленням до пікселя) не обрізається краєм вікна.
+    assert.ok(Math.abs(drop.x - window.x) + radius * 1.4 <= WINDOW_W / 2 + 1 && Math.abs(drop.y - window.y) + radius * 1.4 <= WINDOW_H / 2 + 1);
   }
 });
 
@@ -155,4 +159,14 @@ test('меню розкривається від курсора вглиб ек�
   const size = { width: 250, height: 270 };
   assert.deepEqual(placeAt({ x: 100, y: 100 }, size, area), { x: 100, y: 100, from: 'left top' });
   assert.deepEqual(placeAt({ x: 960, y: 690 }, size, area), { x: 710, y: 420, from: 'right bottom' });
+});
+
+test('автозапуск вмикається й вимикається', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'nx-')), 'autostart', 'nx-player.desktop');
+  setAutostart(file, '/opt/nx-player/nx-player', true);
+  assert.ok(hasAutostart(file) && readFileSync(file, 'utf8').includes('Exec="/opt/nx-player/nx-player"\n'));
+  setAutostart(file, '', false);
+  setAutostart(file, '', false);
+  assert.ok(!hasAutostart(file));
+  assert.ok(desktopEntry('/дім/мої $програми/100%.AppImage').includes('Exec="/дім/мої \\\\$програми/100%%.AppImage"'));
 });
