@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { Memory, sanitize } from '../src/main/memory.ts';
-import { layoutDrop, layoutPanel, placeBeside } from '../src/main/place.ts';
+import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
 import { Body } from '../src/renderer/body.ts';
@@ -148,4 +148,11 @@ test('налаштування стають поруч із краплею й н
     assert.ok(at.x >= 0 && at.x + 340 <= 1000 && at.y >= 30 && at.y + 460 <= 730, `${x},${y}: ${at.x},${at.y}`);
     assert.ok(at.x + 340 < x - 50 || at.x > x + 50);
   }
+});
+
+test('меню розкривається від курсора вглиб екрана', () => {
+  const area = { x: 0, y: 30, width: 1000, height: 700 };
+  const size = { width: 250, height: 270 };
+  assert.deepEqual(placeAt({ x: 100, y: 100 }, size, area), { x: 100, y: 100, from: 'left top' });
+  assert.deepEqual(placeAt({ x: 960, y: 690 }, size, area), { x: 710, y: 420, from: 'right bottom' });
 });

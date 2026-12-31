@@ -1,6 +1,6 @@
 import { cleanSettings, DEFAULTS, LIMITS, type Settings } from '../settings.ts';
 import type { Bridge } from '../shared.ts';
-import { accentOf, backdropOf } from './palette.ts';
+import { wear } from './look.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
 const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -46,13 +46,7 @@ function close(): void {
 $('close').onclick = close;
 addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
-let artUrl = '';
-nx.onLook(({ art, tones }) => {
-  URL.revokeObjectURL(artUrl);
-  artUrl = art ? URL.createObjectURL(new Blob([art])) : '';
-  root.style.setProperty('--accent', accentOf(tones));
-  root.querySelector<HTMLElement>('.art')!.style.background = backdropOf(tones, artUrl);
-});
+nx.onLook((look) => wear(root, look));
 nx.onSettings(show);
 nx.onPinned((pinned) => press('pinned', pinned));
-nx.settingsReady();
+nx.pageReady();

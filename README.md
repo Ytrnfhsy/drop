@@ -76,6 +76,7 @@ npm run typecheck && npm test
 - `src/main/memory.ts` — що пам'ятати між запусками
 - `src/main/queue.ts`, `place.ts` — черга пісень і місце на екрані
 - `src/renderer/gesture.ts` — розпізнавання жестів
+- `src/renderer/menu.ts`, `settings.ts` — меню правої кнопки та налаштування
 - `src/renderer/panel.ts` — велике вікно; `player.css` — спільний вигляд із налаштуваннями
 - `src/renderer/system.ts` — медіаклавіші та MPRIS
 - `src/renderer/rhythm.ts` — пошук такту та його сили

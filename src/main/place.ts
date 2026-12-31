@@ -56,3 +56,14 @@ export function placeBeside(drop: Point, area: Rect): Point {
     y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0) - PANEL_H / 2,
   };
 }
+
+/** Меню під курсором; біля країв екрана розкривається в інший бік. */
+export function placeAt(cursor: Point, size: { width: number; height: number }, area: Rect): Point & { from: string } {
+  const right = cursor.x + size.width <= area.x + area.width;
+  const down = cursor.y + size.height <= area.y + area.height;
+  return {
+    x: Math.max(area.x, right ? cursor.x : cursor.x - size.width),
+    y: Math.max(area.y, down ? cursor.y : cursor.y - size.height),
+    from: `${right ? 'left' : 'right'} ${down ? 'top' : 'bottom'}`,
+  };
+}

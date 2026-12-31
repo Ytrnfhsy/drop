@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:">
+<title>Меню NX Крапля</title>
+<link rel="stylesheet" href="player.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
+.player{position:fixed;inset:0;border-radius:28px;opacity:0;transform-origin:var(--from,0 0)}
+.player.open{opacity:1;animation:pour .26s cubic-bezier(.2,1.2,.4,1)}
+@keyframes pour{from{opacity:0;transform:scale(.25);border-radius:120px}}
+@media(prefers-reduced-motion:reduce){.player.open{animation:none}}
+.art{filter:blur(14px);inset:-34px}
+.shade{background:linear-gradient(rgb(4 20 28/.62),rgb(4 20 28/.84))}
+[role=menu]{inset:0;padding:9px;display:grid;align-content:start;gap:1px}
+.player [role^=menuitem]{display:flex;align-items:center;gap:13px;width:100%;height:42px;padding:0 14px;border:0;border-radius:21px;background:none;font:inherit;text-align:left;transition:none}
+.player [role^=menuitem]:active{transform:none}
+.player [role^=menuitem]:focus{outline:none;background:rgb(255 255 255/.18)}
+.player [role^=menuitem]:disabled{opacity:.42;cursor:default}
+.player [role^=menuitem] svg{flex:none;width:20px;height:20px}
+[aria-checked]::after{content:"";margin-left:auto;width:10px;height:10px;border-radius:50%;border:1.5px solid rgb(255 255 255/.55)}
+[aria-checked=true]::after{background:var(--accent);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<main class="player">
+  <div class="art on"></div><div class="shade"></div>
+  <div role="menu" aria-label="NX Крапля">
+    <button role="menuitem" data-pick="toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><span>Грати</span></button>
+    <button role="menuitem" data-pick="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"/></svg>Відкрити пісню…</button>
+    <button role="menuitem" data-pick="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2.5h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Відкрити папку…</button>
+    <button role="menuitemcheckbox" data-pick="pin" aria-checked="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8M9 4v6l-3 4h12l-3-4V4M12 14v6"/></svg>Поверх усіх вікон</button>
+    <button role="menuitem" data-pick="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></svg>Налаштування</button>
+    <button role="menuitem" data-pick="quit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M7 6.5a8 8 0 1 0 10 0"/></svg>Вийти</button>
+  </div>
+</main>
+<script type="module" src="menu.js"></script>
+</body>
+</html>

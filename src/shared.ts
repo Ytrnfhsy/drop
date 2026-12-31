@@ -55,6 +55,10 @@ export interface Track {
 /** Вигляд теперішньої пісні, щоб налаштування були в тих самих барвах. */
 export interface Look { art: Uint8Array<ArrayBuffer> | null; tones: [number, number, number][] }
 
+export type MenuPick = 'toggle' | 'file' | 'folder' | 'pin' | 'settings' | 'quit';
+/** `from` — кут, з якого меню розкривається: там курсор. */
+export interface MenuState extends PlayerState { pinned: boolean; from: string }
+
 export interface QueueInfo { names: string[]; at: number }
 
 export interface PlayerState {
@@ -69,8 +73,12 @@ export interface Bridge {
   onLook(cb: (look: Look) => void): void;
   /** Просить показати віконце налаштувань. */
   openSettings(): void;
-  /** Віконце налаштувань готове отримати теперішні значення. */
-  settingsReady(): void;
+  /** Віконце налаштувань чи меню готове отримати теперішні значення. */
+  pageReady(): void;
+  onMenu(cb: (state: MenuState) => void): void;
+  menuReady(): void;
+  /** Вибір у меню; null — просто закрити. */
+  pick(pick: MenuPick | null): void;
   onTrack(cb: (track: Track) => void): void;
   onToggle(cb: () => void): void;
   /** Черга скінчилася сама собою. */

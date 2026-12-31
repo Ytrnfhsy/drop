@@ -1,8 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
-import { layoutDrop, layoutPanel, placeBeside, type Layout, type Point } from './place.ts';
+import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
 import { Memory } from './memory.ts';
 import { Queue } from './queue.ts';
@@ -11,6 +11,7 @@ import { dropRects } from './shape.ts';
 
 const AUDIO = ['mp3', 'flac', 'wav', 'ogg', 'opus', 'm4a'];
 const EDGE = 24;
+const MENU = { width: 252, height: 275 };
 const isAudio = (path: string) => AUDIO.includes(extname(path).slice(1).toLowerCase());
 const order = new Intl.Collator('uk', { numeric: true }).compare; // «2» перед «10»
 
@@ -34,6 +35,7 @@ function run(): void {
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');
   let win: BrowserWindow | null = null;
   let panel: BrowserWindow | null = null; // віконце налаштувань
+  let menu: BrowserWindow | null = null;
   let state: PlayerState = { loaded: false, playing: false };
   let onTop = true;
   let big = false;
@@ -139,7 +141,7 @@ function run(): void {
   let look: Look | null = null;
   ipcMain.on('look', (_e, next: Look) => {
     look = next;
-    panel?.webContents.send('look', look);
+    for (const w of [panel, menu]) w?.webContents.send('look', look);
   });
 
   const radius = () => RADIUS * memory.now.settings.size;
@@ -147,22 +149,63 @@ function run(): void {
   function openSettings(): void {
     if (panel) return panel.focus();
     const at = placeBeside(layout.drop, areaAt(layout.drop));
-    panel = new BrowserWindow({
-      ...at, width: PANEL_W, height: PANEL_H,
-      title: 'Налаштування NX Крапля', show: false, alwaysOnTop: onTop,
+    panel = sheet('settings', 'Налаштування NX Крапля', { ...at, width: PANEL_W, height: PANEL_H },
+      at.x < layout.drop.x ? 'right' : 'left'); // з якого боку крапля
+    panel.on('closed', () => { panel = null; });
+  }
+
+  /** Віконце у вигляді плеєра: без рамки, прозоре довкола заокруглень. Показує його сторінка, коли готова. */
+  function sheet(page: string, title: string, bounds: Electron.Rectangle, hash = ''): BrowserWindow {
+    const w = new BrowserWindow({
+      ...bounds, title, show: false, alwaysOnTop: true,
       frame: false, transparent: true, hasShadow: false, resizable: false, maximizable: false, fullscreenable: false,
       webPreferences: { preload: join(__dirname, 'preload.cjs') },
     });
-    panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    panel.webContents.on('will-navigate', (e) => e.preventDefault());
-    panel.on('closed', () => { panel = null; });
-    void panel.loadFile(join(__dirname, 'settings.html'), { hash: at.x < layout.drop.x ? 'right' : 'left' }); // з якого боку крапля
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    void w.loadFile(join(__dirname, `${page}.html`), { hash });
+    return w;
   }
+
+  /** Меню з'являється під курсором і ховається, щойно клацнути деінде. */
+  function openMenu(): void {
+    const cursor = screen.getCursorScreenPoint();
+    const at = placeAt(cursor, MENU, areaAt(cursor));
+    const bounds = { x: at.x, y: at.y, ...MENU };
+    menuState = { ...state, pinned: onTop, from: at.from };
+    if (menu) {
+      menu.setBounds(bounds);
+      menu.webContents.send('menu-open', menuState);
+      return;
+    }
+    menu = sheet('menu', 'Меню NX Крапля', bounds);
+    menu.setSkipTaskbar(true);
+    menu.on('blur', () => menu?.hide());
+    menu.on('closed', () => { menu = null; });
+  }
+  let menuState: MenuState | null = null;
+  ipcMain.on('menu', openMenu);
+  ipcMain.on('menu-ready', () => {
+    menu?.show();
+    menu?.moveTop();
+    menu?.focus();
+  });
+  ipcMain.on('menu-pick', (_e, pick: MenuPick | null) => {
+    menu?.hide();
+    if (pick === 'toggle') win?.webContents.send('toggle');
+    else if (pick === 'file') void choose('openFile');
+    else if (pick === 'folder') void choose('openDirectory');
+    else if (pick === 'pin') setOnTop(!onTop);
+    else if (pick === 'settings') openSettings();
+    else if (pick === 'quit') app.quit();
+  });
   ipcMain.on('open-settings', openSettings);
-  ipcMain.on('settings-ready', () => {
-    panel?.webContents.send('settings', memory.now.settings);
-    panel?.webContents.send('pinned', onTop);
-    if (look) panel?.webContents.send('look', look);
+  ipcMain.on('page-ready', (e) => {
+    if (look) e.sender.send('look', look);
+    if (e.sender === menu?.webContents) return e.sender.send('menu-open', menuState);
+    e.sender.send('settings', memory.now.settings);
+    e.sender.send('pinned', onTop);
+    panel?.setAlwaysOnTop(onTop);
     panel?.show();
   });
   ipcMain.on('change-settings', (_e, raw: unknown) => {
@@ -254,18 +297,6 @@ function run(): void {
     if (again) void resume(false).catch(() => open(paths));
     else if (paths.length) void open(paths);
     else if (opened.length) void resume(true).catch(() => { /* папку прибрали чи диск не під'єднано */ });
-  });
-  ipcMain.on('menu', () => {
-    Menu.buildFromTemplate([
-      { label: 'Відкрити пісню…', click: () => void choose('openFile') },
-      { label: 'Відкрити папку…', click: () => void choose('openDirectory') },
-      { label: state.playing ? 'Пауза' : 'Грати', enabled: state.loaded, click: () => win?.webContents.send('toggle') },
-      { type: 'separator' },
-      { label: 'Поверх усіх вікон', type: 'checkbox', checked: onTop, click: (item) => setOnTop(item.checked) },
-      { label: 'Налаштування…', click: openSettings },
-      { type: 'separator' },
-      { label: 'Вийти', click: () => app.quit() },
-    ]).popup({ window: win ?? undefined });
   });
 
   void app.whenReady().then(async () => {
