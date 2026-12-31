@@ -180,6 +180,14 @@ test('сила стрибка йде за гучністю: тихо, нарос
   assert.deepEqual(grow, [...grow].sort((a, b) => a - b), `наростання ${grow}`);
 });
 
+test('різкий початок не робить решту ударів слабкими', () => {
+  const r = new Rhythm();
+  r.calibrate(0.1);
+  const hits = play(r, 8, (t) => (t < 0.4 ? 1 : 0.34)).filter((h) => h.t > 4);
+  assert.ok(hits.length > 4);
+  for (const h of hits) assert.ok(h.strength > 0.8, `удар ${h.t}: ${h.strength}`);
+});
+
 test('орієнтир гучності не залежить від одного сплеску', () => {
   const x = new Float32Array(80000).fill(0.2);
   x.fill(1, 100, 500);

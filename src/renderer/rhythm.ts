@@ -7,6 +7,10 @@ const WEIGHT = [1, 0.6, 0.5, 0.3, 0.15];
 /** Слабші за цю частку недавнього найсильнішого удару — не такт, а прикраси між ударами. */
 const ACCENT = 0.5;
 const REFRACTORY = 0.2;
+/** За стількома останніми ударами видно, який удар для цієї пісні звичайний. */
+const MEMORY = 9;
+/** Менший стрибок смуги — радше шум, ніж частина удару. */
+const QUIET_RISE = 0.05;
 const FLOOR = 0.0004;
 /** Орієнтир гучності, доки всю пісню ще не виміряно. */
 const DEFAULT_LOUD = 0.12;
@@ -14,7 +18,7 @@ const DEFAULT_LOUD = 0.12;
 export interface Hit {
   /** Від 0 до 1: сила удару з урахуванням гучності цього місця в пісні. */
   strength: number;
-  /** Частка кожної смуги в ударі, від 0 до 1. */
+  /** Наскільки виразно вдарила кожна смуга проти свого звичайного удару, від 0 до 1. */
   bands: number[];
 }
 
@@ -27,7 +31,7 @@ export class Rhythm {
   private readonly recent = RANGES.map(() => 0);
   private readonly top = RANGES.map(() => FLOOR);
   private accent = 0;
-  private strongest = 0;
+  private readonly beats: { onset: number; rises: number[] }[] = [];
   private since = 1;
   private rising: { onset: number; rises: number[] } | null = null;
 
@@ -51,7 +55,6 @@ export class Rhythm {
       return rise;
     });
     this.accent *= Math.exp(-dt / 3);
-    this.strongest = Math.max(onset, this.strongest * Math.exp(-dt / 30));
 
     // Чекаємо вершини сплеску: саме там чути удар.
     const peak = this.rising;
@@ -63,12 +66,20 @@ export class Rhythm {
     if (!peak || peak.onset < 0.05 || peak.onset < this.accent * ACCENT || this.since < REFRACTORY) return null;
     this.accent = Math.max(this.accent, peak.onset);
     this.since = 0;
-    const main = Math.max(...peak.rises);
+    this.beats.push(peak);
+    if (this.beats.length > MEMORY) this.beats.shift();
+    // Медіана, а не найсильніший: перший звук після тиші не робить решту ударів слабкими.
+    const usual = median(this.beats.map((b) => b.onset));
     return {
-      strength: this.loud * (0.35 + 0.65 * Math.min(1, peak.onset / this.strongest)),
-      bands: peak.rises.map((r) => r / main),
+      strength: this.loud * Math.min(1, 0.25 + 0.65 * (peak.onset / usual)),
+      bands: peak.rises.map((r, i) => Math.min(1, r / Math.max(QUIET_RISE, median(this.beats.map((b) => b.rises[i]))))),
     };
   }
+}
+
+function median(values: number[]): number {
+  const sorted = values.toSorted((a, b) => a - b);
+  return sorted[sorted.length >> 1];
 }
 
 /**
