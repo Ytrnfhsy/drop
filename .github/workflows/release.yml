@@ -1,0 +1,61 @@
+name: Випустити реліз
+
+# Лише вручну: Actions → «Випустити реліз» → Run workflow.
+# Версія береться з package.json, опис — з notes/v<версія>.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  linux:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Чи нова це версія
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          test -f "notes/$version.md" || { echo "::error::Немає опису notes/$version.md"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
+            echo "::error::$version уже випущено. Збільш версію в package.json."; exit 1
+          fi
+
+      - name: Залежності
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q rpm xvfb
+          npm ci
+
+      - name: Перевірки
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Пакунки
+        run: npm run package
+
+      - name: Чи запускається
+        run: |
+          code=0
+          timeout 15 xvfb-run -a release/linux-unpacked/drop --no-sandbox || code=$?
+          # 124 — програма працювала, доки її не зупинили.
+          test "$code" = 124 || { echo "::error::Плеєр закрився сам, код $code"; exit 1; }
+
+      - name: Реліз
+        run: |
+          cd release
+          sha256sum drop-*.rpm drop-*.deb drop-*.AppImage > SHA256SUMS.txt
+          gh release create "$VERSION" drop-*.rpm drop-*.deb drop-*.AppImage SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Drop ${VERSION#v}" --notes-file "../notes/$VERSION.md"
