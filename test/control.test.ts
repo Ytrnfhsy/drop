@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { place } from '../src/main/place.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
-import { Beat, Body } from '../src/renderer/body.ts';
+import { Body } from '../src/renderer/body.ts';
 import { Gesture } from '../src/renderer/gesture.ts';
 import { WINDOW_H, WINDOW_W } from '../src/shared.ts';
 
@@ -72,26 +72,14 @@ test('крапля не тікає за екран і прилипає до кр
   assert.deepEqual(center(-120, 280), [42, 400], 'близько до краю — прилипає');
 });
 
-test('на удар крапля підстрибує один раз, далі повертається', () => {
-  const beat = new Beat();
+test('на удар крапля підстрибує й повертається', () => {
   const body = new Body();
-  let hits = 0;
   let top = 0;
-  for (let i = 0; i < 120; i++) {
-    const l = { ...SILENCE, bass: i >= 10 && i < 40 ? 0.9 : 0 };
-    const s = beat.read(l, 1 / 60);
-    if (s) { hits++; body.hit(s); }
-    body.step(1 / 60, l);
+  body.hit(1);
+  for (let i = 0; i < 90; i++) {
+    body.step(1 / 60, SILENCE);
     top = Math.min(top, body.y.value);
   }
-  assert.equal(hits, 1);
   assert.ok(top < -4 && top > -12, `стрибок ${top}`);
-  for (let i = 0; i < 90; i++) body.step(1 / 60, SILENCE);
   assert.ok(body.still);
-});
-
-test('без баса такт ведуть середні частоти', () => {
-  const beat = new Beat();
-  assert.equal(beat.read(SILENCE, 0.1), 0);
-  assert.ok(beat.read({ ...SILENCE, lowMid: 0.8 }, 0.1) > 0);
 });

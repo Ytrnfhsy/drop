@@ -1,10 +1,11 @@
 import { parseBuffer, selectCover } from 'music-metadata';
 import { MAX_SWELL, OPEN_X, OPEN_Y, RADIUS, WINDOW_H, WINDOW_W, type Bridge, type Column, type Reach, type Room, type Track } from '../shared.ts';
-import { Bands, SILENCE } from './bands.ts';
-import { Beat, Body, Spring } from './body.ts';
+import { Bands, MAX_DB, MIN_DB, SILENCE, type Levels } from './bands.ts';
+import { Body, Spring } from './body.ts';
 import { contains, Contour } from './contour.ts';
 import { Gesture, HOLD_MS, type Action } from './gesture.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
+import { loudReference, Rhythm, rmsOf } from './rhythm.ts';
 import { createSign, type Sign } from './sign.ts';
 import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
@@ -21,16 +22,19 @@ const audio = new Audio();
 const context = new AudioContext();
 const analyser = context.createAnalyser();
 analyser.fftSize = 2048;
-analyser.smoothingTimeConstant = 0.4;
+analyser.smoothingTimeConstant = 0.3;
+analyser.minDecibels = MIN_DB;
+analyser.maxDecibels = MAX_DB;
 const output = context.createGain();
 context.createMediaElementSource(audio).connect(analyser).connect(output).connect(context.destination);
 const spectrum = new Uint8Array(analyser.frequencyBinCount);
+const wave = new Float32Array(analyser.fftSize);
 
 const contour = new Contour();
 const body = new Body();
 const gesture = new Gesture();
 let bands = new Bands();
-let beat = new Beat();
+let rhythm = new Rhythm();
 let spray = new Spray();
 
 let title = '';
@@ -77,11 +81,16 @@ function tick(now: number): void {
   if (!audio.paused && !calm.matches) {
     analyser.getByteFrequencyData(spectrum);
     levels = bands.read(spectrum, context.sampleRate, dt);
-    const strength = beat.read(levels, dt);
-    if (strength) body.hit(strength);
+    analyser.getFloatTimeDomainData(wave);
+    const hit = rhythm.read(spectrum, context.sampleRate, rmsOf(wave), dt);
+    // Один удар рухає все разом: і велику краплю, і маленькі.
+    if (hit) {
+      body.hit(hit.strength);
+      if (gesture.phase === 'idle') spray.hit(hit, host(), poke);
+    }
+    levels = scaled(levels, 0.25 + 0.75 * rhythm.loud);
     // Кольори перетікають швидше там, де музика щільніша.
     swirl += (0.12 + 0.9 * (levels.bass + levels.lowMid + levels.highMid) / 3) * dt;
-    if (gesture.phase === 'idle') spray.listen(spectrum, context.sampleRate, dt, host(), poke);
   }
   spray.step(dt, host(), poke);
   contour.step(dt, levels);
@@ -139,6 +148,9 @@ function center(): { x: number; y: number } {
   return { x: shift.value + body.x.value * calmer, y: body.y.value * calmer };
 }
 
+const scaled = (l: Levels, k: number): Levels =>
+  ({ bass: l.bass * k, lowMid: l.lowMid * k, highMid: l.highMid * k, high: l.high * k });
+
 /** Біля верху екрана стрибати нікуди, тому маленькі краплі відриваються донизу. */
 function host(): Host {
   return {
@@ -191,6 +203,19 @@ async function coverTones(bytes: Uint8Array): Promise<{ name?: string; tones?: R
   }
 }
 
+/** Довші записи (мікси, аудіокниги) забрали б забагато пам'яті: там орієнтир набирається на ходу. */
+const MAX_MEASURED_BYTES = 80e6;
+
+/** Наперед міряє всю пісню, щоб тихий вступ не здавався гучним. */
+async function calibrate(bytes: Uint8Array<ArrayBuffer>, target: Rhythm): Promise<void> {
+  if (bytes.length > MAX_MEASURED_BYTES) return;
+  try {
+    // 8 кГц досить для гучності й у шість разів менше пам'яті.
+    const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(bytes.slice().buffer);
+    target.calibrate(loudReference(Array.from({ length: sound.numberOfChannels }, (_, i) => sound.getChannelData(i)), 8000));
+  } catch { /* лишиться орієнтир, набраний під час гри */ }
+}
+
 let loading = 0;
 async function load({ name, bytes }: Track): Promise<void> {
   const id = ++loading;
@@ -201,7 +226,8 @@ async function load({ name, bytes }: Track): Promise<void> {
   targetTones = info.tones ?? WATER;
   targetClear = info.tones ? 0 : 1;
   bands = new Bands();
-  beat = new Beat();
+  rhythm = new Rhythm();
+  void calibrate(bytes, rhythm);
   spray = new Spray();
   URL.revokeObjectURL(audio.src);
   audio.src = URL.createObjectURL(new Blob([bytes]));

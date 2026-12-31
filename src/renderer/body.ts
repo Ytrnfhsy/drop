@@ -29,25 +29,6 @@ export class Spring {
   }
 }
 
-/** Ловить удари. Веде бас, а в піснях без нього — середні частоти. */
-export class Beat {
-  private bassLife = 0;
-  private armed = true;
-  private since = 1;
-
-  /** Сила удару від 0 до 1, або 0, якщо удару в цьому кадрі немає. */
-  read(l: Levels, dt: number): number {
-    this.since += dt;
-    this.bassLife = Math.max(l.bass, this.bassLife * Math.exp(-dt / 2));
-    const level = this.bassLife > 0.3 ? l.bass : Math.max(l.lowMid, l.highMid);
-    if (level < 0.35) this.armed = true;
-    if (!this.armed || level < 0.5 || this.since < 0.18) return 0;
-    this.armed = false;
-    this.since = 0;
-    return level;
-  }
-}
-
 /** Рух краплі як цілого: на удар вона підстрибує, хилиться в бік і сплющується. */
 export class Body {
   readonly x = new Spring(0, 210, 13);

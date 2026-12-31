@@ -10,9 +10,12 @@ const RANGES: Record<keyof Levels, [number, number]> = {
   high: [4500, 13000],
 };
 const KEYS = Object.keys(RANGES) as (keyof Levels)[];
-const FLOOR = 0.012;
-/** Байти спектра — децибели (−100…−30); переводимо в амплітуду, щоб спад після удару було видно. */
-const AMPLITUDE = Float32Array.from({ length: 256 }, (_, v) => (v ? 10 ** (((v / 255) * 70 - 70) / 20) : 0));
+const FLOOR = 0.0012;
+/** Межі аналізатора. Верхня висока, щоб гучна музика не впиралася в стелю й лишалася різною. */
+export const MIN_DB = -90;
+export const MAX_DB = -10;
+/** Байти спектра — децибели; переводимо в амплітуду, щоб спад після удару було видно. */
+const AMPLITUDE = Float32Array.from({ length: 256 }, (_, v) => (v ? 10 ** (((v / 255 - 1) * (MAX_DB - MIN_DB)) / 20) : 0));
 
 /** Середня амплітуда спектра (байти AnalyserNode) між двома частотами. */
 export function average(spectrum: Uint8Array, sampleRate: number, low: number, high: number): number {

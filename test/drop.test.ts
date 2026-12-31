@@ -4,6 +4,7 @@ import { dropRects } from '../src/main/shape.ts';
 import { Bands, SILENCE, type Levels } from '../src/renderer/bands.ts';
 import { contains, Contour, NODES } from '../src/renderer/contour.ts';
 import { palette, WATER, type Rgb } from '../src/renderer/palette.ts';
+import { loudReference, Rhythm } from '../src/renderer/rhythm.ts';
 import { MAX_HEIGHT, Spray, type Host } from '../src/renderer/spray.ts';
 import { MAX_SWELL, WINDOW_H } from '../src/shared.ts';
 
@@ -36,7 +37,7 @@ test('бас б\'є в такт: між ударами крапля встига
   const down: number[] = [];
   for (let i = 0; i < 300; i++) {
     // Удар двічі на секунду, далі спад приблизно на 60 дБ за секунду.
-    const v = Math.max(0, Math.round(230 - ((i % 30) / 60) * 60 * (255 / 70)));
+    const v = Math.max(0, Math.round(230 - ((i % 30) / 60) * 60 * (255 / 80)));
     c.step(1 / 60, b.read(spectrum(30, 150, v), RATE, 1 / 60));
     if (i >= 180) down.push(c.offset[node(Math.PI / 2)]);
   }
@@ -129,22 +130,60 @@ test('маленька крапля відривається, лишається
         s.step(1 / 60, { ...HOST, up }, poke);
         far = Math.max(far, s.drops[i].y * up);
       }
-      assert.ok(far > 36 + 20, `відрив ${i}: ${far}`);
+      assert.ok(far > 36 + 18 && far < 36 + 40, `відрив ${i}: ${far}`);
       assert.ok(far + s.drops[i].r < WINDOW_H / 2, `межа вікна ${i}: ${far}`);
-      assert.ok(frames > 20 && frames < 60, `політ ${i}: ${frames} кадрів`);
-      assert.deepEqual(pokes, [1, -1]);
+      assert.ok(frames > 12 && frames < 26, `політ ${i}: ${frames} кадрів`);
+      assert.ok(pokes.length === 2 && pokes[0] > 0 && pokes[1] < 0);
     }
   }
   assert.ok(MAX_HEIGHT < WINDOW_H / 2);
 });
 
-test('на удар баса стрибає лише басова крапля, а тиша не запускає нічого', () => {
-  const s = new Spray();
-  const flying = () => s.drops.map((d) => d.flying);
-  for (let i = 0; i < 30; i++) s.listen(new Uint8Array(BINS), RATE, 1 / 60, HOST, () => {});
-  assert.ok(s.still);
-  s.listen(spectrum(35, 120), RATE, 1 / 60, HOST, () => {});
-  assert.deepEqual(flying(), [true, false, false, false, false]);
+/** Удари двічі на секунду із заданою гучністю та тихі тарілки між ними. */
+function play(r: Rhythm, seconds: number, gain: (t: number) => number) {
+  const hits: { t: number; strength: number }[] = [];
+  for (let f = 0; f < seconds * 60; f++) {
+    const t = f / 60;
+    const g = gain(t);
+    const kick = Math.exp(-(t % 0.5) * 9) * g;
+    const hat = 0.25 * Math.exp(-((t + 0.25) % 0.5) * 30) * g;
+    const db = (v: number) => Math.max(0, Math.round((1 + (20 * Math.log10(Math.max(v, 1e-6))) / 80) * 255));
+    const s = spectrum(35, 120, db(kick * 0.5));
+    spectrum(4500, 13000, db(hat * 0.1)).forEach((v, i) => { s[i] = Math.max(s[i], v); });
+    const hit = r.read(s, RATE, 0.3 * (kick + 0.1 * hat), 1 / 60);
+    if (hit) hits.push({ t, strength: hit.strength });
+  }
+  return hits;
+}
+
+test('стрибають рівно в такт, а не від тарілок між ударами', () => {
+  const r = new Rhythm();
+  r.calibrate(0.3);
+  const hits = play(r, 8, () => 1).filter((h) => h.t > 1);
+  assert.equal(hits.length, 14);
+  for (const h of hits) assert.ok(h.t % 0.5 < 0.05, `удар о ${h.t}`);
+});
+
+test('сила стрибка йде за гучністю: тихо, наростання, гучно', () => {
+  const r = new Rhythm();
+  r.calibrate(0.3);
+  const hits = play(r, 12, (t) => (t < 4 ? 0.1 : t < 8 ? 0.1 + 0.9 * ((t - 4) / 4) : 1));
+  const mean = (a: number, b: number) => {
+    const part = hits.filter((h) => h.t >= a && h.t < b);
+    assert.ok(part.length, `є удари між ${a} і ${b}`);
+    return part.reduce((s, h) => s + h.strength, 0) / part.length;
+  };
+  assert.ok(mean(0, 4) < 0.15, `тихо ${mean(0, 4)}`);
+  assert.ok(mean(8, 12) > 0.8, `гучно ${mean(8, 12)}`);
+  const grow = hits.filter((h) => h.t >= 4 && h.t < 8).map((h) => h.strength);
+  assert.deepEqual(grow, [...grow].sort((a, b) => a - b), `наростання ${grow}`);
+});
+
+test('орієнтир гучності не залежить від одного сплеску', () => {
+  const x = new Float32Array(80000).fill(0.2);
+  x.fill(1, 100, 500);
+  assert.ok(Math.abs(loudReference([x, x], 8000) - 0.2) < 1e-3);
+  assert.equal(loudReference([new Float32Array(3)], 8000), 0);
 });
 
 test('крапля повертається, навіть якщо велика відскочила', () => {
