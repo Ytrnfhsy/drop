@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { circleRects } from '../src/main/shape.ts';
+import { Bands, SILENCE, type Levels } from '../src/renderer/bands.ts';
+import { Contour, NODES } from '../src/renderer/contour.ts';
+import { palette, WATER, type Rgb } from '../src/renderer/palette.ts';
+import { MAX_SWELL } from '../src/shared.ts';
+
+const RATE = 48000;
+const BINS = 1024;
+function spectrum(from: number, to: number, value = 200): Uint8Array {
+  const hz = RATE / 2 / BINS;
+  return Uint8Array.from({ length: BINS }, (_, i) => (i * hz >= from && i * hz <= to ? value : 0));
+}
+const node = (angle: number) => Math.round((((angle / (Math.PI * 2)) + 1) % 1) * NODES) % NODES;
+function settle(levels: Partial<Levels>, seconds = 1): Contour {
+  const c = new Contour();
+  for (let t = 0; t < seconds; t += 1 / 60) c.step(1 / 60, { ...SILENCE, ...levels });
+  return c;
+}
+const strongest = (c: Contour) => c.offset.indexOf(Math.max(...c.offset));
+
+test('удар баса впізнається як бас', () => {
+  const b = new Bands();
+  b.read(new Uint8Array(BINS), RATE, 1 / 60);
+  const l = b.read(spectrum(30, 150), RATE, 1 / 60);
+  assert.ok(l.bass > 0.8, `bass ${l.bass}`);
+  assert.equal(l.high, 0);
+  assert.equal(l.highMid, 0);
+});
+
+test('бас б\'є в такт: між ударами крапля встигає повернутись', () => {
+  const b = new Bands();
+  const c = new Contour();
+  const down: number[] = [];
+  for (let i = 0; i < 300; i++) {
+    // Удар двічі на секунду, далі спад приблизно на 60 дБ за секунду.
+    const v = Math.max(0, Math.round(230 - ((i % 30) / 60) * 60 * (255 / 70)));
+    c.step(1 / 60, b.read(spectrum(30, 150, v), RATE, 1 / 60));
+    if (i >= 180) down.push(c.offset[node(Math.PI / 2)]);
+  }
+  const swing = Math.max(...down) - Math.min(...down);
+  assert.ok(swing > 0.1, `розмах ${swing}`);
+});
+
+test('тиша не дає руху', () => {
+  assert.deepEqual(new Bands().read(new Uint8Array(BINS), RATE, 1 / 60), SILENCE);
+});
+
+test('кожна смуга штовхає у свій бік', () => {
+  assert.equal(strongest(settle({ bass: 1 })), node(Math.PI / 2));
+  assert.equal(strongest(settle({ lowMid: 1 })), node(Math.PI));
+  assert.equal(strongest(settle({ highMid: 1 })), node(0));
+  const up = strongest(settle({ high: 1 }));
+  assert.ok(Math.abs(up - node(-Math.PI / 2)) <= NODES / 6, `high ${up}`);
+});
+
+test('поверхня стійка, не виходить за межі й заспокоюється', () => {
+  const c = new Contour();
+  for (let i = 0; i < 6000; i++) {
+    const v = i % 20 < 4 ? 1 : 0;
+    c.step(i % 97 === 0 ? 5 : 1 / 60, { bass: v, lowMid: v, highMid: 1 - v, high: v });
+    for (const o of c.offset) assert.ok(Math.abs(o) <= MAX_SWELL + 1e-6);
+  }
+  for (let i = 0; i < 180; i++) c.step(1 / 60, SILENCE);
+  assert.ok(c.still);
+});
+
+test('точка всередині та зовні краплі', () => {
+  const c = new Contour();
+  assert.ok(c.contains(0, 27, 28));
+  assert.ok(!c.contains(21, 21, 28));
+});
+
+test('палітра бере головні тони обкладинки', () => {
+  const colors = [[230, 60, 60], [230, 60, 60], [30, 160, 170], [250, 200, 120]];
+  const px = new Uint8ClampedArray(colors.flatMap((c) => Array.from({ length: 100 }, () => [...c, 255]).flat()));
+  const tones = palette(px);
+  assert.equal(tones.length, 3);
+  for (const want of [[230, 60, 60], [30, 160, 170], [250, 200, 120]]) {
+    assert.ok(tones.some((t) => t.every((v, i) => Math.abs(v * 255 - want[i]) < 3)), `${want}`);
+  }
+});
+
+test('чорна, прозора й одноколірна обкладинки не ламають палітру', () => {
+  const fill = (c: number[]) => new Uint8ClampedArray(Array.from({ length: 64 }, () => c).flat());
+  const luma = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  for (const c of [[0, 0, 0, 255], [0, 0, 90, 255], [255, 255, 255, 255]]) {
+    const tones = palette(fill(c));
+    assert.equal(tones.length, 3);
+    for (const t of tones) assert.ok(luma(t) >= 0.31 && t.every((v) => v >= 0 && v <= 1), `${c} → ${t}`);
+  }
+  assert.equal(palette(fill([9, 9, 9, 0])), WATER);
+});
+
+test('форма вікна — коло, кути вільні для кліків', () => {
+  const rects = circleRects(112, 35);
+  const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+  assert.ok(hit(56, 56) && hit(56, 22) && hit(90, 56));
+  assert.ok(!hit(28, 28) && !hit(2, 56) && !hit(110, 110));
+});

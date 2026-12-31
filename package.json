@@ -1,0 +1,23 @@
+{
+  "name": "nx-player",
+  "version": "0.1.0",
+  "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
+  "private": true,
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron . --ozone-platform=x11",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "electron": "45.8.3",
+    "esbuild": "0.28.2",
+    "music-metadata": "13.11.0",
+    "typescript": "7.1.2"
+  }
+}
