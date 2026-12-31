@@ -29,6 +29,8 @@ if (wrongPlatform) {
 }
 
 function run(): void {
+  // Без справної відеокарти воду малює процесор. «Unsafe» стосується чужих сторінок, а тут лише своя.
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
   let win: BrowserWindow | null = null;
   let state: PlayerState = { loaded: false, playing: false };
   let onTop = true;
