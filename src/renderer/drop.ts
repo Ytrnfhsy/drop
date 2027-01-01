@@ -231,7 +231,8 @@ function columns(): Column[] {
 function updateReach(settled: boolean): void {
   const slack = settled ? 1 : Math.ceil(RADIUS * settings.size * (MAX_SWELL + 0.05)) + 8;
   const from = place!;
-  const next: Reach = big
+  const held = gesture.phase !== 'idle';
+  const next: Omit<Reach, 'held'> = big
     ? expand.goal && expand.still(0.01) && gesture.phase === 'idle'
       ? { hx: PANEL_W / 2, hy: PANEL_H / 2, round: 14, ...from.panel, columns: [] }
       : { hx: WINDOW_W, hy: WINDOW_H, x: 0, y: 0, columns: [] }
@@ -242,10 +243,10 @@ function updateReach(settled: boolean): void {
         hx: Math.max(hx.goal, Math.ceil(hx.value / 8) * 8) + slack, hy: Math.max(hy.goal, Math.ceil(hy.value / 4) * 4) + slack,
         x: from.x + Math.round(shift.value / 4) * 4, y: from.y, columns: columns(),
       };
-  const key = JSON.stringify(next);
+  const key = JSON.stringify([next, held]);
   if (key === reach) return;
   reach = key;
-  nx.setReach(next);
+  nx.setReach({ ...next, held });
 }
 
 // --- велике вікно ---
@@ -585,6 +586,7 @@ addEventListener('drop', (e) => {
 });
 
 addEventListener('resize', wake);
+nx.onLeft(() => { if (gesture.phase === 'idle') setHover(false); });
 nx.onPlace((next) => { place = next; wake(); });
 label.set('Перетягни сюди пісню');
 nx.onTrack((track) => void load(track));

@@ -1,0 +1,59 @@
+name: Windows
+
+# Збирає установник і випробовує встановлений плеєр справжньою мишею.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ['claude/windows']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Залежності
+        run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright-core@1.63.0
+      - name: Установник
+        run: npm run package:windows
+      - name: Встановлення
+        shell: pwsh
+        run: |
+          $setup = Get-Item release/drop-*-setup.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\drop\drop.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1; throw 'Не встановилось' }
+          "EXE=$exe" >> $env:GITHUB_ENV
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter *.lnk | Select-Object -Expand Name
+          reg query "HKCU\Software\Classes\Applications\drop.exe" /s
+      - name: Випробування
+        shell: pwsh
+        run: node test/windows.mjs $env:EXE shots
+      - name: Видалення
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item "$env:LOCALAPPDATA\Programs\drop\Uninstall*.exe") -ArgumentList '/S' -Wait
+          Start-Sleep 8
+          if (Test-Path $env:EXE) { throw 'Не видалилось' }
+          if (Test-Path 'HKCU:\Software\Classes\Applications\drop.exe') { throw 'Лишились записи в реєстрі' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-shots
+          path: shots
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: release/drop-*-setup.exe
+          retention-days: 7
+          compression-level: 0

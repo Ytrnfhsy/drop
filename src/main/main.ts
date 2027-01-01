@@ -9,6 +9,7 @@ import { cleanSettings } from '../settings.ts';
 import { inherit, Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
+import { createPassThrough } from './passthrough.ts';
 import { dropRects } from './shape.ts';
 import { findUpdate, RELEASES_PAGE } from './updates.ts';
 
@@ -37,6 +38,9 @@ if (wrongPlatform) {
 }
 
 function run(): void {
+  const windows = process.platform === 'win32';
+  // Без цього Windows не показує сповіщень; має збігатися з appId пакунка.
+  if (windows) app.setAppUserModelId('io.github.ytrnfhsy.drop');
   // Без справної відеокарти воду малює процесор. «Unsafe» стосується чужих сторінок, а тут лише своя.
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');
   let win: BrowserWindow | null = null;
@@ -216,12 +220,13 @@ function run(): void {
     if (e.sender === menu?.webContents) return e.sender.send('menu-open', menuState);
     e.sender.send('settings', memory.now.settings);
     e.sender.send('pinned', onTop);
-    e.sender.send('autostart', app.isPackaged ? hasAutostart(autostart) : null);
+    e.sender.send('autostart', app.isPackaged ? startsAlone() : null);
     panel?.setAlwaysOnTop(onTop);
     panel?.show();
   });
   // Має сенс лише для встановленого плеєра, а не запущеного з теки з кодом.
   const autostart = join(app.getPath('appData'), 'autostart', 'drop.desktop');
+  const startsAlone = () => (windows ? app.getLoginItemSettings().openAtLogin : hasAutostart(autostart));
   const oldAutostart = join(app.getPath('appData'), 'autostart', 'nx-player.desktop');
   if (app.isPackaged && hasAutostart(oldAutostart)) {
     try {
@@ -231,10 +236,11 @@ function run(): void {
   }
   ipcMain.on('set-autostart', (_e, on: unknown) => {
     if (!app.isPackaged) return;
-    try { setAutostart(autostart, process.env.APPIMAGE ?? process.execPath, !!on); } catch (e) {
+    if (windows) app.setLoginItemSettings({ openAtLogin: !!on });
+    else try { setAutostart(autostart, process.env.APPIMAGE ?? process.execPath, !!on); } catch (e) {
       dialog.showErrorBox('Не вдалося змінити автозапуск', (e as Error).message);
     }
-    panel?.webContents.send('autostart', hasAutostart(autostart));
+    panel?.webContents.send('autostart', startsAlone());
   });
 
   ipcMain.on('change-settings', (_e, raw: unknown) => {
@@ -265,10 +271,14 @@ function run(): void {
   }
 
   const setInput = createInputShape();
+  let passThrough: ReturnType<typeof createPassThrough> | null = null;
   function setReach(reach: Reach): void {
     // Поза цією формою кліки йдуть у вікно під краплею.
     if (!win) return;
-    if (setInput) {
+    if (windows) {
+      passThrough ??= createPassThrough(win);
+      passThrough(dropRects(WINDOW_W, WINDOW_H, { ...reach, columns: [] }), reach.held);
+    } else if (setInput) {
       // Маленькі краплі мишу не цікавлять, їхні смуги потрібні лише видимій формі.
       setInput(win, dropRects(WINDOW_W, WINDOW_H, { ...reach, columns: [] }), screen.getDisplayMatching(win.getBounds()).scaleFactor);
     } else win.setShape(dropRects(WINDOW_W, WINDOW_H, reach));
@@ -369,7 +379,7 @@ function run(): void {
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     await win.loadFile(join(__dirname, 'index.html'));
     // Спершу показуємо порожню форму: крапля з'явиться одразу на своєму місці.
-    setReach({ hx: 9, hy: 9, x: 0, y: 0, columns: [{ x: 0, y: 0, width: 1, height: 1 }] });
+    setReach({ held: false, hx: 9, hy: 9, x: 0, y: 0, columns: [{ x: 0, y: 0, width: 1, height: 1 }] });
     screen.on('display-metrics-changed', settle);
     screen.on('display-removed', settle);
     setOnTop(memory.now.pinned);

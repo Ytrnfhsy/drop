@@ -35,7 +35,7 @@ export function edgeAt(cos: number, sin: number, hx: number, hy: number, n = rou
 export const roundness = (hx: number, hy: number) => 2 + 0.7 * Math.min(1, Math.max(0, (hx - hy) / (OPEN_X - OPEN_Y)));
 
 /** Область вікна, що ловить мишу: півосі та центр відносно середини вікна. */
-export interface Reach { hx: number; hy: number; x: number; y: number; columns: Column[]; round?: number }
+export interface Reach { hx: number; hy: number; x: number; y: number; columns: Column[]; round?: number; /** Триває жест: миша ще потрібна, хоч би де була. */ held: boolean }
 /** Смуга, якою зараз літає маленька крапля. */
 export interface Column { x: number; y: number; width: number; height: number }
 /** Де крапля стоїть відносно середини вікна та скільки від неї до країв екрана. */
@@ -109,6 +109,8 @@ export interface Bridge {
   step(delta: 1 | -1, auto: boolean): void;
   /** Решта вікна прозора для кліків. */
   setReach(reach: Reach): void;
+  /** Курсор пішов у вікно під краплею. */
+  onLeft(cb: () => void): void;
   onPlace(cb: (place: Place) => void): void;
   /** Пересування: початок, далі зсув від початку в пікселях екрана. */
   moveStart(): void;

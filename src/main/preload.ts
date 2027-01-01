@@ -20,7 +20,7 @@ const bridge: Bridge = {
   // Без UTF-8 у системі Electron псує шляхи з кирилицею аж до «/»; такі відкидаємо.
   openFiles: (files) => ipcRenderer.send('open', files
     .map((f) => ({ name: f.name, path: webUtils.getPathForFile(f) }))
-    .filter(({ name, path }) => name && path.endsWith(`/${name}`))
+    .filter(({ name, path }) => name && (path.endsWith(`/${name}`) || path.endsWith(`\\${name}`)))
     .map(({ path }) => path)),
   onQueue: (cb) => { ipcRenderer.on('queue', (_e, queue) => cb(queue)); },
   jump: (index) => ipcRenderer.send('jump', index),
@@ -29,6 +29,7 @@ const bridge: Bridge = {
   setPinned: (pinned) => ipcRenderer.send('pin', pinned),
   step: (delta, auto) => ipcRenderer.send('step', delta, auto),
   setReach: (reach) => ipcRenderer.send('reach', reach),
+  onLeft: (cb) => { ipcRenderer.on('left', () => cb()); },
   onPlace: (cb) => { ipcRenderer.on('place', (_e, place) => cb(place)); },
   moveStart: () => ipcRenderer.send('move-start'),
   moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy),

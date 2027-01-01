@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
   "private": true,
   "main": "dist/main.cjs",
@@ -9,7 +9,8 @@
     "start": "npm run build && electron . --ozone-platform=x11",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "package": "npm run build && electron-builder --linux deb rpm AppImage --x64 --publish never"
+    "package": "npm run build && electron-builder --linux deb rpm AppImage --x64 --publish never",
+    "package:windows": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "engines": {
     "node": ">=22.18"
@@ -82,6 +83,19 @@
         "nx-player",
         "--conflicts",
         "nx-player"
+      ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "drop-${version}-setup.${ext}",
+      "shortcutName": "Drop",
+      "uninstallDisplayName": "Drop ${version}",
+      "installerLanguages": [
+        "uk_UA",
+        "en_US"
       ]
     }
   }
