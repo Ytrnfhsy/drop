@@ -8,6 +8,8 @@ import { desktopEntry, hasAutostart, setAutostart } from '../src/main/autostart.
 import { localPath } from '../src/main/paths.ts';
 import { inherit, Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
+import { findUpdate, isNewer } from '../src/main/updates.ts';
+import { fadeCurve, fadeFor, nearEnd } from '../src/renderer/decks.ts';
 import { Queue } from '../src/main/queue.ts';
 import { SILENCE } from '../src/renderer/bands.ts';
 import { Body } from '../src/renderer/body.ts';
@@ -112,7 +114,7 @@ test('пам\'ять переживає перезапуск і зіпсован
   const path = join(mkdtempSync(join(tmpdir(), 'nx-')), 'тека', 'memory.json');
   const first = new Memory(path);
   assert.equal(first.now.volume, 0.8);
-  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 }, settings: { ...DEFAULTS, size: 1.2, resume: false } });
+  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 }, settings: { ...DEFAULTS, size: 1.2, resume: false }, announced: '0.9.0' });
   first.flush();
   assert.deepEqual(new Memory(path).now, first.now);
 
@@ -127,12 +129,12 @@ test('пам\'ять переживає перезапуск і зіпсован
 
 test('дивні значення в пам\'яті замінюються звичайними', () => {
   const m = sanitize({ opened: ['/а', 5], current: 1, seconds: -3, volume: 7, pinned: 'так', drop: { x: 'ні', y: 1 } });
-  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null, settings: DEFAULTS });
+  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null, settings: DEFAULTS, announced: '' });
 });
 
 test('налаштування тримаються меж', () => {
-  assert.deepEqual(cleanSettings({ size: 9, clarity: -1, pulse: 'сильно', jumps: 0, resume: false, зайве: 1 }),
-    { size: 1.4, clarity: 0, pulse: 1, jumps: 0, resume: false });
+  assert.deepEqual(cleanSettings({ size: 9, clarity: -1, pulse: 'сильно', jumps: 0, fade: 99, resume: false, updates: 0, зайве: 1 }),
+    { size: 1.4, clarity: 0, pulse: 1, jumps: 0, fade: 8, resume: false, updates: true });
 });
 
 test('найбільша крапля теж не виходить за вікно', () => {
@@ -150,7 +152,7 @@ test('налаштування стають поруч із краплею й н
   const area = { x: 0, y: 30, width: 1000, height: 700 };
   for (const [x, y] of [[42, 72], [958, 72], [42, 688], [958, 688], [430, 300], [500, 400]]) {
     const at = placeBeside({ x, y }, area);
-    assert.ok(at.x >= 0 && at.x + 340 <= 1000 && at.y >= 30 && at.y + 460 <= 730, `${x},${y}: ${at.x},${at.y}`);
+    assert.ok(at.x >= 0 && at.x + 340 <= 1000 && at.y >= 30 && at.y + 512 <= 730, `${x},${y}: ${at.x},${at.y}`);
     assert.ok(at.x + 340 < x - 50 || at.x > x + 50);
   }
 });
@@ -188,4 +190,24 @@ test('пам\'ять переходить від старої назви, але
   writeFileSync(old, '{"volume":0.9}');
   inherit(old, own);
   assert.equal(new Memory(own).now.volume, 0.3);
+});
+
+test('новішу версію видно, а збій мережі не заважає', async () => {
+  assert.ok(isNewer('v0.10.0', '0.9.9') && isNewer('1.0.0', '0.9.9'));
+  for (const v of ['v0.3.0', 'v0.2.9', 'v0.4.0-beta', 'казна-що']) assert.ok(!isNewer(v, '0.3.0'), v);
+  const answer = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
+  assert.equal(await findUpdate('0.3.0', answer({ tag_name: 'v0.4.0' })), '0.4.0');
+  assert.equal(await findUpdate('0.3.0', answer({ tag_name: 'v0.3.0' })), null);
+  assert.equal(await findUpdate('0.3.0', answer({}, 403)), null);
+  assert.equal(await findUpdate('0.3.0', async () => { throw new Error('немає мережі'); }), null);
+});
+
+test('перехід починається вчасно й не провалює гучність', () => {
+  assert.ok(nearEnd(177, 180, 3) && !nearEnd(170, 180, 3));
+  assert.ok(!nearEnd(180, 180, 0), 'вимкнений перехід чекає кінця');
+  assert.ok(!nearEnd(5, Infinity, 3));
+  assert.equal(fadeFor(8, 12), 3);
+  const [up, down] = [fadeCurve(0, true), fadeCurve(1, false)];
+  up.forEach((v, i) => assert.ok(Math.abs(v * v + down[i] * down[i] - 1) < 1e-5));
+  assert.ok(down.at(-1)! < 1e-6 && up.at(-1) === 1);
 });

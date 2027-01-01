@@ -6,7 +6,9 @@ export const SLOP = 6;
 /** Довжина потягування, після якої жест спрацює. */
 export const THRESHOLD = 46;
 /** Скільки тримати натиск, щоб крапля відлипла. */
-export const HOLD_MS = 500;
+export const HOLD_MS = 300;
+/** Рука тремтить і починає тягнути трохи зарано: такий зсув за час утримання ще не жест. */
+export const HOLD_SLOP = 16;
 /** Майже діагональний рух нічого не означає: краще не вгадувати. */
 const CLEAR_AXIS = 1.25;
 
@@ -36,7 +38,7 @@ export class Gesture {
 
   /** Час утримання вийшов. Повертає true, якщо крапля відлипла. */
   hold(): boolean {
-    if (this.phase !== 'pressed') return false;
+    if (this.phase === 'idle' || this.phase === 'moving' || Math.hypot(this.dx, this.dy) > HOLD_SLOP) return false;
     this.phase = 'moving';
     return true;
   }

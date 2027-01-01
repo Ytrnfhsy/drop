@@ -10,6 +10,8 @@ export const MAX_SWELL = 0.3;
 /** Велике вікно програвача. */
 export const PANEL_W = 340;
 export const PANEL_H = 460;
+/** Віконце налаштувань трохи вище: там більше рядків. */
+export const SETTINGS_H = 512;
 export const PANEL_CORNER = 44;
 /** Округлість контуру, коли крапля розтеклася у велике вікно. */
 export const PANEL_ROUND = 9;
@@ -63,9 +65,9 @@ export interface Track {
 /** Вигляд теперішньої пісні, щоб налаштування були в тих самих барвах. */
 export interface Look { art: Uint8Array<ArrayBuffer> | null; tones: [number, number, number][] }
 
-export type MenuPick = 'toggle' | 'file' | 'folder' | 'pin' | 'settings' | 'quit';
+export type MenuPick = 'toggle' | 'file' | 'folder' | 'pin' | 'settings' | 'update' | 'quit';
 /** `from` — кут, з якого меню розкривається: там курсор. */
-export interface MenuState extends PlayerState { pinned: boolean; from: string }
+export interface MenuState extends PlayerState { pinned: boolean; from: string; /** Новіша версія, якщо вийшла. */ update: string | null }
 
 export interface QueueInfo { names: string[]; at: number }
 

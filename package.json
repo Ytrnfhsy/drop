@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
   "private": true,
   "main": "dist/main.cjs",
@@ -26,6 +26,7 @@
     "koffi": "^3.6.0"
   },
   "homepage": "https://github.com/ytrnfhsy/drop",
+  "license": "MIT",
   "author": "ytrnfhsy",
   "desktopName": "drop.desktop",
   "build": {

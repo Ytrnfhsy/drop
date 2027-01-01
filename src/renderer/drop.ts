@@ -6,6 +6,7 @@ import {
 import { Bands, MAX_DB, MIN_DB, SILENCE, type Levels } from './bands.ts';
 import { Body, Spring } from './body.ts';
 import { contains, Contour, outlineAt } from './contour.ts';
+import { Decks, fadeFor, nearEnd, QUICK_FADE } from './decks.ts';
 import { Gesture, HOLD_MS, type Action, type Direction } from './gesture.ts';
 import { createPanel } from './panel.ts';
 import { palette, WATER, type Rgb } from './palette.ts';
@@ -24,7 +25,6 @@ const label = createTitle(document.querySelector<HTMLElement>('#title')!);
 const drawSign = createSign(document.querySelector<HTMLElement>('#sign')!);
 
 // Гучність стоїть після аналізатора, тому тиха музика рухає краплю так само.
-const audio = new Audio();
 const context = new AudioContext();
 const analyser = context.createAnalyser();
 analyser.fftSize = 2048;
@@ -32,7 +32,9 @@ analyser.smoothingTimeConstant = 0.3;
 analyser.minDecibels = MIN_DB;
 analyser.maxDecibels = MAX_DB;
 const output = context.createGain();
-context.createMediaElementSource(audio).connect(analyser).connect(output).connect(context.destination);
+const decks = new Decks(context, analyser);
+let { audio } = decks;
+analyser.connect(output).connect(context.destination);
 const spectrum = new Uint8Array(analyser.frequencyBinCount);
 const wave = new Float32Array(analyser.fftSize);
 
@@ -322,7 +324,7 @@ async function shareLook(art: Blob | undefined, tones: Rgb[]): Promise<void> {
 let loading = 0;
 let songId = 0;
 async function load(track: Track): Promise<void> {
-  const { name, bytes, art, seconds, paused } = track;
+  const { name, bytes, art, seconds } = track;
   const id = ++loading;
   const info = await readInfo(bytes, art);
   if (id !== loading) return; // поки читали теги, відкрили іншу пісню
@@ -341,11 +343,22 @@ async function load(track: Track): Promise<void> {
   rhythm = new Rhythm();
   void calibrate(bytes, rhythm);
   spray = new Spray();
-  URL.revokeObjectURL(audio.src);
-  audio.src = URL.createObjectURL(new Blob([bytes]));
+  // Пісня, що грає, догасає, поки починається нова; на паузі догасати нічому.
+  const old = audio;
+  const auto = called;
+  // Паузу могли натиснути саме тоді, коли наступна пісня вже читалася.
+  const paused = track.paused || (auto && old.paused && !old.ended);
+  const keep = !paused && !old.paused && !old.ended && settings.fade > 0;
+  called = false;
+  decks.put(URL.createObjectURL(new Blob([bytes])), keep);
+  ({ audio } = decks);
   audio.currentTime = seconds;
   songId = track.id;
-  if (!paused) return play();
+  if (!paused) {
+    await play();
+    if (keep && id === loading) decks.fade(auto ? Math.min(fadeFor(settings.fade, old.duration), old.duration - old.currentTime) : Math.min(QUICK_FADE, settings.fade));
+    return;
+  }
   // Система не бачить програвача, що ще не грав, і медіаклавіші його не розбудять.
   // Тож на мить запускаємо пісню, поки звуковий тракт спить: цього не чути.
   await context.suspend();
@@ -360,21 +373,27 @@ async function load(track: Track): Promise<void> {
 async function play(): Promise<void> {
   stopped = false;
   await context.resume();
+  const song = title;
   await audio.play().catch((e: Error) => {
     // AbortError означає лише, що одразу відкрили іншу пісню.
-    if (e.name !== 'AbortError') report(`Не грається: ${title}`);
+    if (e.name !== 'AbortError') report(`Не грається: ${song}`);
   });
+}
+
+function pause(): void {
+  decks.hush();
+  audio.pause();
 }
 
 function toggle(): void {
   if (!audio.src) return;
   if (audio.paused) void play();
-  else audio.pause();
+  else pause();
 }
 
 function stop(): void {
   if (!audio.src) return;
-  audio.pause();
+  pause();
   audio.currentTime = 0;
   stopped = true;
   report();
@@ -403,17 +422,17 @@ const panel = createPanel({
   settings: () => { collapse(); nx.openSettings(); }, // краплю має бути видно, поки її міняють
 });
 const showTime = () => panel.setTime(audio.currentTime, audio.duration);
-for (const event of ['timeupdate', 'durationchange', 'seeked', 'emptied']) audio.addEventListener(event, showTime);
+decks.on(['timeupdate', 'durationchange', 'seeked', 'emptied'], showTime);
 
 connectSystem({
   play: () => { if (audio.src) void play(); },
-  pause: () => audio.pause(),
+  pause,
   stop,
   step: (delta) => nx.step(delta, false),
   seek,
 });
 const rememberPlace = () => { if (songId) nx.rememberPlace(songId, audio.currentTime); };
-for (const event of ['timeupdate', 'pause', 'seeked']) audio.addEventListener(event, rememberPlace);
+decks.on(['timeupdate', 'pause', 'seeked'], rememberPlace);
 
 function setVolume(value: number): void {
   volume = Math.min(1, Math.max(0, value));
@@ -437,8 +456,16 @@ function report(text = !audio.src ? 'Пісню не відкрито'
   nx.setState({ loaded: !!audio.src, playing: !audio.paused });
   wake();
 }
-for (const event of ['play', 'pause']) audio.addEventListener(event, () => report());
-audio.addEventListener('ended', () => nx.step(1, true));
+decks.on(['play', 'pause'], () => report());
+decks.on(['ended'], () => { if (!called) nx.step(1, true); }); // покликана вже читається
+/** Чи є в черзі куди перетікати, і чи наступну пісню вже покликано. */
+let more = false;
+let called = false;
+decks.on(['timeupdate'], () => {
+  if (called || !more || audio.paused || !nearEnd(audio.currentTime, audio.duration, settings.fade)) return;
+  called = true;
+  nx.step(1, true);
+});
 
 // --- миша ---
 function inside(e: MouseEvent): boolean {
@@ -564,10 +591,16 @@ nx.onTrack((track) => void load(track));
 nx.onSettings((next) => { settings = next; wake(); });
 nx.onToggle(toggle);
 nx.onVolume(setVolume);
-nx.onQueue(panel.setQueue);
+nx.onQueue((queue) => {
+  more = queue.at + 1 < queue.names.length;
+  panel.setQueue(queue);
+});
 nx.onPinned(panel.setPinned);
 panel.setTrack('Пісню не відкрито', 'Перетягни сюди файл або папку', null, WATER);
 void shareLook(undefined, WATER);
-nx.onQueueEnd(stop);
+nx.onQueueEnd(() => {
+  if (audio.ended) return stop();
+  called = more = false; // наступних немає, тож ця пісня дограє до кінця
+});
 report();
 nx.ready();

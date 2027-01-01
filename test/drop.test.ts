@@ -1,3 +1,4 @@
+import { Gesture } from '../src/renderer/gesture.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dropRects } from '../src/main/shape.ts';
@@ -216,4 +217,18 @@ test('велике вікно ловить мишу майже скрізь, а�
   const hit = (x: number, y: number) => rects.some((r) => x >= r.x && x < r.x + r.width && y === r.y);
   assert.ok(hit(190, 250) && hit(45, 60) && hit(335, 440));
   assert.ok(!hit(22, 22) && !hit(5, 250));
+});
+
+test('утримання відліплює краплю, навіть якщо рука трохи здригнулась', () => {
+  const g = new Gesture();
+  g.press(100, 100);
+  g.move(109, 106);
+  assert.ok(g.hold());
+  g.move(300, 100);
+  assert.equal(g.release(), null, 'пересування не перемикає пісню');
+  g.press(100, 100);
+  g.move(130, 100);
+  assert.ok(!g.hold(), 'справжній жест лишається жестом');
+  g.move(160, 100);
+  assert.equal(g.release(), 'next');
 });

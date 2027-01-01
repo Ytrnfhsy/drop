@@ -10,11 +10,13 @@ const reveal = () => { if (!document.hidden) root.classList.add('open'); };
 document.addEventListener('visibilitychange', reveal);
 
 nx.onLook((look) => wear(root, look));
-nx.onMenu(({ loaded, playing, pinned, from }) => {
+nx.onMenu(({ loaded, playing, pinned, from, update }) => {
   const toggle = item('toggle');
   toggle.disabled = !loaded;
   toggle.querySelector('span')!.textContent = playing ? 'Пауза' : 'Грати';
   toggle.querySelector('path')!.setAttribute('d', playing ? 'M7 5h3v14H7zM14 5h3v14h-3z' : 'M8 5l11 7-11 7z');
+  item('update').hidden = !update;
+  item('update').querySelector('span')!.textContent = `Нова версія ${update}`;
   item('pin').setAttribute('aria-checked', String(pinned));
   root.style.setProperty('--from', from);
   root.classList.remove('open');
@@ -34,7 +36,7 @@ addEventListener('keydown', (e) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (!step) return;
   e.preventDefault();
-  const live = items.filter((i) => !i.disabled);
+  const live = items.filter((i) => !i.disabled && !i.hidden);
   const at = live.indexOf(document.activeElement as HTMLButtonElement);
   live[at < 0 ? (step > 0 ? 0 : live.length - 1) : (at + step + live.length) % live.length].focus();
 });

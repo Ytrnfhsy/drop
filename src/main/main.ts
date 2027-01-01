@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, shell } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { PANEL_W, RADIUS, SETTINGS_H, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
 import { hasAutostart, setAutostart } from './autostart.ts';
 import { localPath } from './paths.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
@@ -10,10 +10,13 @@ import { inherit, Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
 import { dropRects } from './shape.ts';
+import { findUpdate, RELEASES_PAGE } from './updates.ts';
 
 const AUDIO = ['mp3', 'flac', 'wav', 'ogg', 'opus', 'm4a'];
 const EDGE = 24;
 const MENU = { width: 252, height: 275 };
+const MENU_ROW = 43;
+const DAY = 24 * 60 * 60 * 1000;
 const isAudio = (path: string) => AUDIO.includes(extname(path).slice(1).toLowerCase());
 const order = new Intl.Collator('uk', { numeric: true }).compare; // «2» перед «10»
 
@@ -155,7 +158,7 @@ function run(): void {
   function openSettings(): void {
     if (panel) return panel.focus();
     const at = placeBeside(layout.drop, areaAt(layout.drop), memory.now.settings.size);
-    panel = sheet('settings', 'Налаштування Drop', { ...at, width: PANEL_W, height: PANEL_H },
+    panel = sheet('settings', 'Налаштування Drop', { ...at, width: PANEL_W, height: SETTINGS_H },
       at.x < layout.drop.x ? 'right' : 'left'); // з якого боку крапля
     panel.on('closed', () => { panel = null; });
   }
@@ -176,9 +179,10 @@ function run(): void {
   /** Меню з'являється під курсором і ховається, щойно клацнути деінде. */
   function openMenu(): void {
     const cursor = screen.getCursorScreenPoint();
-    const at = placeAt(cursor, MENU, areaAt(cursor));
-    const bounds = { x: at.x, y: at.y, ...MENU };
-    menuState = { ...state, pinned: onTop, from: at.from };
+    const size = { ...MENU, height: MENU.height + (update ? MENU_ROW : 0) };
+    const at = placeAt(cursor, size, areaAt(cursor));
+    const bounds = { x: at.x, y: at.y, ...size };
+    menuState = { ...state, pinned: onTop, from: at.from, update };
     if (menu) {
       menu.setBounds(bounds);
       menu.webContents.send('menu-open', menuState);
@@ -203,6 +207,7 @@ function run(): void {
     else if (pick === 'folder') void choose('openDirectory');
     else if (pick === 'pin') setOnTop(!onTop);
     else if (pick === 'settings') openSettings();
+    else if (pick === 'update') void shell.openExternal(RELEASES_PAGE);
     else if (pick === 'quit') app.quit();
   });
   ipcMain.on('open-settings', openSettings);
@@ -235,10 +240,29 @@ function run(): void {
   ipcMain.on('change-settings', (_e, raw: unknown) => {
     const settings = cleanSettings(raw);
     const resized = settings.size !== memory.now.settings.size;
+    const turnedOn = settings.updates && !memory.now.settings.updates;
     memory.set({ settings });
     win?.webContents.send('settings', settings);
     if (resized) settle();
+    if (!settings.updates) update = null;
+    else if (turnedOn) void checkUpdates();
   });
+
+  /** Новіша версія, якщо вийшла. */
+  let update: string | null = null;
+  let note: Notification | null = null; // без посилання сповіщення зникло б із пам'яті разом із кліком
+  /** Код із теки оновлюють через git, тож питає лише встановлений плеєр. */
+  async function checkUpdates(): Promise<void> {
+    if (!app.isPackaged || !memory.now.settings.updates) return;
+    const found = await findUpdate(app.getVersion(), (url, init) => net.fetch(url, init));
+    if (!found || !memory.now.settings.updates) return;
+    update = found;
+    if (memory.now.announced === found || !Notification.isSupported()) return;
+    memory.set({ announced: found });
+    note = new Notification({ title: `Вийшов Drop ${found}`, body: 'Натисни, щоб відкрити сторінку завантаження.' });
+    note.on('click', () => void shell.openExternal(RELEASES_PAGE));
+    note.show();
+  }
 
   const setInput = createInputShape();
   function setReach(reach: Reach): void {
@@ -353,5 +377,7 @@ function run(): void {
     // Менеджер вікон під час появи втискає все вікно в екран разом із прозорими
     // полями. Щойно воно з'явилося, ставимо на справжнє місце.
     setTimeout(settle, 150);
+    setTimeout(() => void checkUpdates(), 10_000); // спершу хай заграє музика
+    setInterval(() => void checkUpdates(), DAY);
   });
 }

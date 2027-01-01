@@ -16,11 +16,13 @@ function show(next: Settings): void {
     const [low, high] = LIMITS[key];
     input.value = String(next[key]);
     input.style.setProperty('--at', `${((next[key] - low) / (high - low)) * 100}%`);
-    const text = key === 'jumps' && next[key] === 0 ? 'вимкнено' : `${Math.round(next[key] * 100)}%`;
+    const text = (key === 'jumps' || key === 'fade') && next[key] === 0 ? 'вимкнено'
+      : key === 'fade' ? `${next[key]} с` : `${Math.round(next[key] * 100)}%`;
     document.querySelector(`output[for=${key}]`)!.textContent = text;
     input.setAttribute('aria-valuetext', text);
   }
   press('resume', next.resume);
+  press('updates', next.updates);
 }
 
 function change(part: Partial<Settings>): void {
@@ -34,6 +36,7 @@ for (const key of SLIDERS) {
   input.oninput = () => change({ [key]: Number(input.value) });
 }
 $('resume').onclick = () => change({ resume: !now.resume });
+$('updates').onclick = () => change({ updates: !now.updates });
 $('pinned').onclick = () => nx.setPinned($('pinned').getAttribute('aria-pressed') !== 'true');
 $('autostart').onclick = () => nx.setAutostart($('autostart').getAttribute('aria-pressed') !== 'true');
 $('reset').onclick = () => { change(DEFAULTS); nx.setPinned(true); };
@@ -49,7 +52,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
 nx.onLook((look) => wear(root, look));
 nx.onAutostart((on) => {
-  $('autostart-row').hidden = on === null;
+  for (const id of ['autostart-row', 'updates-row']) $(id).hidden = on === null;
   press('autostart', on === true);
 });
 nx.onSettings(show);

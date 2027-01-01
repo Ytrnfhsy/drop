@@ -14,6 +14,8 @@ export interface Remembered {
   pinned: boolean;
   drop: Point | null;
   settings: Settings;
+  /** Про яку версію вже сповіщали. */
+  announced: string;
 }
 
 /** Переносить пам'ять від попередньої назви плеєра, якщо своєї ще немає. */
@@ -38,6 +40,7 @@ export function sanitize(raw: unknown): Remembered {
     pinned: r.pinned !== false,
     drop: drop && Number.isFinite(drop.x) && Number.isFinite(drop.y) ? { x: drop.x, y: drop.y } : null,
     settings: cleanSettings(r.settings),
+    announced: typeof r.announced === 'string' ? r.announced : '',
   };
 }
 

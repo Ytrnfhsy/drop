@@ -1,4 +1,4 @@
-import { OPEN_X, PANEL_H, PANEL_W, RADIUS, WINDOW_H, WINDOW_W } from '../shared.ts';
+import { OPEN_X, PANEL_H, PANEL_W, RADIUS, SETTINGS_H, WINDOW_H, WINDOW_W } from '../shared.ts';
 import type { Rect } from './shape.ts';
 
 const SNAP = 18;
@@ -71,7 +71,7 @@ export function placeBeside(drop: Point, area: Rect, size = 1): Point {
   const left = drop.x - toLeft - PANEL_W;
   return {
     x: Math.round(left >= area.x ? left : drop.x + toRight),
-    y: keep(drop.y + RADIUS - PANEL_H / 2, PANEL_H / 2, area.y, area.height, 0) - PANEL_H / 2,
+    y: keep(drop.y + RADIUS - SETTINGS_H / 2, SETTINGS_H / 2, area.y, area.height, 0) - SETTINGS_H / 2,
   };
 }
 
