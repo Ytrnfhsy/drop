@@ -16,6 +16,8 @@ export interface Remembered {
   settings: Settings;
   /** Про яку версію вже сповіщали. */
   announced: string;
+  /** Плеєр перезапускається після оновлення посеред пісні: вона має грати далі. */
+  playOn: boolean;
 }
 
 /** Переносить пам'ять від попередньої назви плеєра, якщо своєї ще немає. */
@@ -41,6 +43,7 @@ export function sanitize(raw: unknown): Remembered {
     drop: drop && Number.isFinite(drop.x) && Number.isFinite(drop.y) ? { x: drop.x, y: drop.y } : null,
     settings: cleanSettings(r.settings),
     announced: typeof r.announced === 'string' ? r.announced : '',
+    playOn: r.playOn === true,
   };
 }
 

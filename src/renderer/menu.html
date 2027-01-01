@@ -19,6 +19,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-selec
 .player [role^=menuitem]:focus{outline:none;background:rgb(255 255 255/.18)}
 .player [role^=menuitem]:disabled{opacity:.42;cursor:default}
 .player [role^=menuitem] svg{flex:none;width:20px;height:20px}
+/* Рядок оновлення наповнюється, поки воно завантажується. */
+.player [data-pick=update]:disabled{opacity:1;background:linear-gradient(90deg,rgb(255 255 255/.26) var(--done),rgb(255 255 255/.1) var(--done))}
 [aria-checked]::after{content:"";margin-left:auto;width:10px;height:10px;border-radius:50%;border:1.5px solid rgb(255 255 255/.55)}
 [aria-checked=true]::after{background:var(--accent);border-color:var(--accent)}
 </style>

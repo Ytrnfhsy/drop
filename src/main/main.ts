@@ -1,11 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, shell } from 'electron';
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { autoUpdater } from 'electron-updater';
 import { basename, dirname, extname, join } from 'node:path';
-import { PANEL_W, RADIUS, SETTINGS_H, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track } from '../shared.ts';
+import { PANEL_W, RADIUS, SETTINGS_H, WINDOW_H, WINDOW_W, type Place, type Look, type MenuPick, type MenuState, type PlayerState, type QueueInfo, type Reach, type Track, type UpdateState } from '../shared.ts';
 import { hasAutostart, setAutostart } from './autostart.ts';
 import { localPath } from './paths.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside, type Layout, type Point } from './place.ts';
 import { cleanSettings } from '../settings.ts';
+import { installPackage, packageType, startAfterExit } from './installer.ts';
 import { inherit, Memory } from './memory.ts';
 import { Queue } from './queue.ts';
 import { createInputShape } from './input.ts';
@@ -205,13 +207,13 @@ function run(): void {
     menu?.focus();
   });
   ipcMain.on('menu-pick', (_e, pick: MenuPick | null) => {
+    if (pick === 'update') return void install(); // меню лишається й показує поступ
     menu?.hide();
     if (pick === 'toggle') win?.webContents.send('toggle');
     else if (pick === 'file') void choose('openFile');
     else if (pick === 'folder') void choose('openDirectory');
     else if (pick === 'pin') setOnTop(!onTop);
     else if (pick === 'settings') openSettings();
-    else if (pick === 'update') void shell.openExternal(RELEASES_PAGE);
     else if (pick === 'quit') app.quit();
   });
   ipcMain.on('open-settings', openSettings);
@@ -250,24 +252,79 @@ function run(): void {
     memory.set({ settings });
     win?.webContents.send('settings', settings);
     if (resized) settle();
-    if (!settings.updates) update = null;
+    if (!settings.updates) { if (update?.stage === 'found') update = null; }
     else if (turnedOn) void checkUpdates();
   });
 
   /** Новіша версія, якщо вийшла. */
-  let update: string | null = null;
+  let update: UpdateState | null = null;
   let note: Notification | null = null; // без посилання сповіщення зникло б із пам'яті разом із кліком
   /** Код із теки оновлюють через git, тож питає лише встановлений плеєр. */
   async function checkUpdates(): Promise<void> {
-    if (!app.isPackaged || !memory.now.settings.updates) return;
+    if (!app.isPackaged || !memory.now.settings.updates || (update && update.stage !== 'found')) return;
     const found = await findUpdate(app.getVersion(), (url, init) => net.fetch(url, init));
     if (!found || !memory.now.settings.updates) return;
-    update = found;
+    update = { version: found, stage: 'found', percent: 0 };
     if (memory.now.announced === found || !Notification.isSupported()) return;
     memory.set({ announced: found });
-    note = new Notification({ title: `Вийшов Drop ${found}`, body: 'Натисни, щоб відкрити сторінку завантаження.' });
-    note.on('click', () => void shell.openExternal(RELEASES_PAGE));
+    notify(`Вийшов Drop ${found}`, 'Натисни, щоб оновити.', () => {
+      notify(`Завантажую Drop ${found}`, 'Плеєр перезапуститься сам.');
+      void install();
+    });
+  }
+
+  function notify(title: string, body: string, click?: () => void): void {
+    note = new Notification({ title, body });
+    if (click) note.on('click', click);
     note.show();
+  }
+
+  function progress(stage: UpdateState['stage'], percent = 0): void {
+    if (!update || (update.stage === stage && update.percent === percent)) return;
+    update = { ...update, stage, percent };
+    menu?.webContents.send('update', update);
+  }
+
+  /** Завантажує нову версію, ставить її й перезапускає плеєр. */
+  async function install(): Promise<void> {
+    if (!update || update.stage !== 'found') return;
+    progress('loading');
+    try {
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = false;
+      autoUpdater.disableDifferentialDownload = true;
+      autoUpdater.logger = null;
+      // Інакше разом із запитом ішов би постійний номер цієї копії плеєра.
+      autoUpdater.requestHeaders = { 'x-user-staging-id': '0' };
+      autoUpdater.removeAllListeners();
+      autoUpdater.on('error', () => { /* та сама помилка приходить і винятком */ });
+      autoUpdater.on('download-progress', ({ percent }) => progress('loading', Math.floor(percent)));
+      // AppImage з версією в назві змінює назву, і автозапуск має знати про це.
+      autoUpdater.on('appimage-filename-updated', (path) => { if (hasAutostart(autostart)) setAutostart(autostart, path, true); });
+      const found = await autoUpdater.checkForUpdates();
+      if (!found?.isUpdateAvailable) throw new Error('На сторінці випуску немає файлу для цієї системи.');
+      const [file] = await autoUpdater.downloadUpdate(); // контрольну суму звірено
+      progress('installing');
+      const type = process.platform === 'linux' ? packageType(process.resourcesPath) : null;
+      if (type && !(await installPackage(type, file))) return progress('found');
+      memory.set({ playOn: state.playing });
+      memory.flush();
+      if (type) {
+        startAfterExit(process.execPath, process.argv.slice(1).filter((a) => a.startsWith('--')));
+        return app.quit();
+      }
+      app.releaseSingleInstanceLock(); // нова версія може стартувати раніше, ніж закриється ця
+      autoUpdater.quitAndInstall(true, true);
+    } catch (e) {
+      progress('found');
+      menu?.hide();
+      const { response } = await dialog.showMessageBox({
+        type: 'warning', title: 'Drop', message: 'Не вдалося оновити плеєр',
+        detail: `${(e as Error).message.slice(0, 400)}\n\nНову версію можна завантажити вручну.`,
+        buttons: ['Відкрити сторінку', 'Закрити'], defaultId: 0, cancelId: 1,
+      });
+      if (response === 0) void shell.openExternal(RELEASES_PAGE);
+    }
   }
 
   const setInput = createInputShape();
@@ -347,15 +404,16 @@ function run(): void {
   ipcMain.on('state', (_e, next: PlayerState) => { state = next; });
   ipcMain.on('ready', () => {
     const paths = pathArgs(process.argv, process.cwd());
-    const { settings } = memory.now;
-    const opened = settings.resume ? memory.now.opened : [];
+    const { settings, playOn } = memory.now;
+    const opened = settings.resume || playOn ? memory.now.opened : [];
+    memory.set({ playOn: false });
     win?.webContents.send('settings', settings);
     win?.webContents.send('volume', memory.now.volume);
     // Та сама папка, що й минулого разу, грає далі, а не спочатку.
     const again = paths.length > 0 && paths.join('\n') === opened.join('\n') && !isAudio(paths[0]);
     if (again) void resume(false).catch(() => open(paths));
     else if (paths.length) void open(paths);
-    else if (opened.length) void resume(true).catch(() => { /* папку прибрали чи диск не під'єднано */ });
+    else if (opened.length) void resume(!playOn).catch(() => { /* папку прибрали чи диск не під'єднано */ });
   });
 
   void app.whenReady().then(async () => {

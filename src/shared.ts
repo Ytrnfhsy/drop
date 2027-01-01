@@ -67,7 +67,10 @@ export interface Look { art: Uint8Array<ArrayBuffer> | null; tones: [number, num
 
 export type MenuPick = 'toggle' | 'file' | 'folder' | 'pin' | 'settings' | 'update' | 'quit';
 /** `from` — кут, з якого меню розкривається: там курсор. */
-export interface MenuState extends PlayerState { pinned: boolean; from: string; /** Новіша версія, якщо вийшла. */ update: string | null }
+export interface MenuState extends PlayerState { pinned: boolean; from: string; update: UpdateState | null }
+
+/** Новіша версія й те, що з нею зараз робиться. */
+export interface UpdateState { version: string; stage: 'found' | 'loading' | 'installing'; percent: number }
 
 export interface QueueInfo { names: string[]; at: number }
 
@@ -89,6 +92,8 @@ export interface Bridge {
   /** Віконце налаштувань чи меню готове отримати теперішні значення. */
   pageReady(): void;
   onMenu(cb: (state: MenuState) => void): void;
+  /** Поступ оновлення, поки меню відкрите. */
+  onUpdate(cb: (update: UpdateState | null) => void): void;
   menuReady(): void;
   /** Вибір у меню; null — просто закрити. */
   pick(pick: MenuPick | null): void;

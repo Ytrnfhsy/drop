@@ -58,9 +58,60 @@ jobs:
             release/drop-*.rpm
             release/drop-*.deb
             release/drop-*.AppImage
+            release/latest-linux.yml
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Новіша версія для випробування
+        run: npx electron-builder --linux rpm --x64 --publish never -c.extraMetadata.version=9.9.9 -c.directories.output=release-new
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-rpm
+          path: |
+            release-new/drop-*.rpm
+            release-new/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Оновлення на справжній Fedora: спершу випущеної версії, потім прямо з плеєра.
+  fedora:
+    needs: linux
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ELECTRON_DISABLE_SANDBOX: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: probe-rpm
+          path: release-new
+      - name: Оновлення випущеної версії
+        run: |
+          curl -fsSLO https://github.com/Ytrnfhsy/drop/releases/download/v0.4.0/drop-0.4.0-x86_64.rpm
+          dnf install -y -q xorg-x11-server-Xvfb procps-ng mesa-libgbm alsa-lib ./drop-0.4.0-x86_64.rpm
+          dnf install -y -q ./release/drop-*.rpm
+          rpm -q drop
+          test -x /usr/bin/drop || { echo '::error::Зникла команда drop'; exit 1; }
+      - name: Оновлення з плеєра
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.63.0
+          printf 'provider: generic\nurl: http://127.0.0.1:8765\nupdaterCacheDirName: drop-updater\n' > /opt/drop/resources/app-update.yml
+          xvfb-run -a node test/update.mjs /opt/drop/drop release-new onovlennia.png
+          test "$(rpm -q --qf '%{VERSION}' drop)" = 9.9.9
+          test -x /usr/bin/drop
 
   windows:
     if: github.ref == 'refs/heads/main'
@@ -68,7 +119,7 @@ jobs:
 
   # Лише коли все зібралося й пройшло перевірки на обох системах.
   release:
-    needs: [linux, windows]
+    needs: [linux, fedora, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -88,6 +139,9 @@ jobs:
           ls -la
           files=(drop-*.rpm drop-*.deb drop-*.AppImage drop-*-setup.exe)
           test "${#files[@]}" = 4
+          # Без цих файлів плеєр не знайде оновлення.
+          grep -qx "version: ${version#v}" latest.yml
+          grep -qx "version: ${version#v}" latest-linux.yml
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "$version" "${files[@]}" SHA256SUMS.txt \
+          gh release create "$version" "${files[@]}" SHA256SUMS.txt latest.yml latest-linux.yml \
             --target "$GITHUB_SHA" --title "Drop ${version#v}" --notes-file "../notes/$version.md"

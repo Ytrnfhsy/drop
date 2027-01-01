@@ -1,4 +1,4 @@
-import type { Bridge, MenuPick } from '../shared.ts';
+import type { Bridge, MenuPick, UpdateState } from '../shared.ts';
 import { wear } from './look.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
@@ -9,14 +9,24 @@ const item = (pick: MenuPick) => items.find((i) => i.dataset.pick === pick)!;
 const reveal = () => { if (!document.hidden) root.classList.add('open'); };
 document.addEventListener('visibilitychange', reveal);
 
+function showUpdate(update: UpdateState | null): void {
+  const row = item('update');
+  row.hidden = !update;
+  if (!update) return;
+  row.disabled = update.stage !== 'found';
+  row.querySelector('span')!.textContent = update.stage === 'found' ? `Оновити до ${update.version}`
+    : update.stage === 'loading' ? `Завантажую… ${update.percent}%` : 'Встановлюю…';
+  row.style.setProperty('--done', `${update.stage === 'loading' ? update.percent : 0}%`);
+}
+nx.onUpdate(showUpdate);
+
 nx.onLook((look) => wear(root, look));
 nx.onMenu(({ loaded, playing, pinned, from, update }) => {
   const toggle = item('toggle');
   toggle.disabled = !loaded;
   toggle.querySelector('span')!.textContent = playing ? 'Пауза' : 'Грати';
   toggle.querySelector('path')!.setAttribute('d', playing ? 'M7 5h3v14H7zM14 5h3v14h-3z' : 'M8 5l11 7-11 7z');
-  item('update').hidden = !update;
-  item('update').querySelector('span')!.textContent = `Нова версія ${update}`;
+  showUpdate(update);
   item('pin').setAttribute('aria-checked', String(pinned));
   root.style.setProperty('--from', from);
   root.classList.remove('open');

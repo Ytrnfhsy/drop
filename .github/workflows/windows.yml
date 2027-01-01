@@ -36,6 +36,21 @@ jobs:
       - name: Випробування
         shell: pwsh
         run: node test/windows.mjs $env:EXE shots
+      # Та сама програма, але з номером 9.9.9: стара має замінити себе нею.
+      - name: Оновлення з плеєра
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --x64 --publish never '-c.extraMetadata.version=9.9.9' '-c.directories.output=release-new'
+          if ($LASTEXITCODE) { throw 'Не зібралось' }
+          $res = Join-Path (Split-Path $env:EXE) 'resources'
+          Set-Content "$res\app-update.yml" "provider: generic`nurl: http://127.0.0.1:8765`nupdaterCacheDirName: drop-updater"
+          node test/update.mjs $env:EXE release-new shots/6-onovlennia.png
+          if ($LASTEXITCODE) { throw 'Не оновилось' }
+          $now = (Get-Item $env:EXE).VersionInfo.ProductVersion
+          "Версія тепер: $now"
+          if ($now -notlike '9.9.9*') { throw 'Версія не змінилась' }
+          Stop-Process -Name drop -Force
+          Start-Sleep 3
       - name: Видалення
         shell: pwsh
         run: |
@@ -52,6 +67,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: package-windows
-          path: release/drop-*-setup.exe
+          path: |
+            release/drop-*-setup.exe
+            release/latest.yml
+          if-no-files-found: error
           retention-days: 7
           compression-level: 0

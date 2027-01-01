@@ -11,6 +11,7 @@ const bridge: Bridge = {
   openSettings: () => ipcRenderer.send('open-settings'),
   pageReady: () => ipcRenderer.send('page-ready'),
   onMenu: (cb) => { ipcRenderer.on('menu-open', (_e, state) => cb(state)); },
+  onUpdate: (cb) => { ipcRenderer.on('update', (_e, update) => cb(update)); },
   menuReady: () => ipcRenderer.send('menu-ready'),
   pick: (pick) => ipcRenderer.send('menu-pick', pick),
   onTrack: (cb) => { ipcRenderer.on('track', (_e, track) => cb(track)); },

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSettings, DEFAULTS } from '../src/settings.ts';
 import { desktopEntry, hasAutostart, setAutostart } from '../src/main/autostart.ts';
+import { installCommand } from '../src/main/installer.ts';
 import { localPath } from '../src/main/paths.ts';
 import { inherit, Memory, sanitize } from '../src/main/memory.ts';
 import { layoutDrop, layoutPanel, placeAt, placeBeside } from '../src/main/place.ts';
@@ -114,7 +115,7 @@ test('пам\'ять переживає перезапуск і зіпсован
   const path = join(mkdtempSync(join(tmpdir(), 'nx-')), 'тека', 'memory.json');
   const first = new Memory(path);
   assert.equal(first.now.volume, 0.8);
-  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 }, settings: { ...DEFAULTS, size: 1.2, resume: false }, announced: '0.9.0' });
+  first.set({ opened: ['/Музика'], current: '/Музика/а.mp3', seconds: 12.5, volume: 0, pinned: false, drop: { x: -40, y: 7 }, settings: { ...DEFAULTS, size: 1.2, resume: false }, announced: '0.9.0', playOn: true });
   first.flush();
   assert.deepEqual(new Memory(path).now, first.now);
 
@@ -129,7 +130,7 @@ test('пам\'ять переживає перезапуск і зіпсован
 
 test('дивні значення в пам\'яті замінюються звичайними', () => {
   const m = sanitize({ opened: ['/а', 5], current: 1, seconds: -3, volume: 7, pinned: 'так', drop: { x: 'ні', y: 1 } });
-  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null, settings: DEFAULTS, announced: '' });
+  assert.deepEqual(m, { opened: ['/а'], current: '', seconds: 0, volume: 1, pinned: true, drop: null, settings: DEFAULTS, announced: '', playOn: false });
 });
 
 test('налаштування тримаються меж', () => {
@@ -210,4 +211,11 @@ test('перехід починається вчасно й не провалю�
   const [up, down] = [fadeCurve(0, true), fadeCurve(1, false)];
   up.forEach((v, i) => assert.ok(Math.abs(v * v + down[i] * down[i] - 1) < 1e-5));
   assert.ok(down.at(-1)! < 1e-6 && up.at(-1) === 1);
+});
+
+test('оновлення ставиться засобами системи', () => {
+  const only = (...names: string[]) => (n: string) => names.includes(n);
+  assert.deepEqual(installCommand('rpm', '/т/drop.rpm', false, only('dnf')), ['pkexec', 'dnf', 'install', '-y', '--nogpgcheck', '/т/drop.rpm']);
+  assert.equal(installCommand('rpm', '/т/drop.rpm', true, only('zypper'))[0], 'zypper');
+  assert.deepEqual(installCommand('deb', '/т/drop.deb', true), ['apt-get', 'install', '-y', '/т/drop.deb']);
 });

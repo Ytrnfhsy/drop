@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
   "private": true,
   "main": "dist/main.cjs",
@@ -19,6 +19,7 @@
     "@types/node": "26.6.12",
     "electron": "45.8.3",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "0.28.2",
     "music-metadata": "13.11.0",
     "typescript": "7.1.2"
@@ -74,7 +75,9 @@
         "--rpm-compression",
         "gzip",
         "--replaces",
-        "nx-player"
+        "nx-player",
+        "--rpm-posttrans",
+        "build/rpm-posttrans.sh"
       ]
     },
     "deb": {
@@ -97,6 +100,11 @@
         "uk_UA",
         "en_US"
       ]
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Ytrnfhsy",
+      "repo": "drop"
     }
   }
 }
