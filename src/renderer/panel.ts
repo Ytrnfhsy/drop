@@ -48,6 +48,7 @@ export function createPanel(controls: Controls) {
   let shown = 0;
   let artUrl = '';
   let seeking = false;
+  let drawn = '';
 
   const fill = (input: HTMLInputElement) =>
     input.style.setProperty('--at', `${(Number(input.value) / (Number(input.max) || 1)) * 100}%`);
@@ -129,11 +130,20 @@ export function createPanel(controls: Controls) {
       root.inert = !active;
       if (!active) showList(false);
     },
-    hide(): void { root.style.opacity = '0'; },
+    hide(): void {
+      root.style.opacity = '0';
+      root.style.visibility = 'hidden';
+      drawn = '';
+    },
     setBeat(scale: number): void { root.style.setProperty('--beat', scale.toFixed(3)); },
 
     /** Обрізає вікно тим самим водяним контуром, що й у краплі. */
     draw(opacity: number, x: number, y: number, hx: number, hy: number, round: number, done: number, wobble: (angle: number) => number): void {
+      // Розкрите вікно стоїть на місці, тож його контур рахуємо один раз.
+      const key = done > 0.999 ? [opacity, x, y, hx, hy, round].map((v) => v.toFixed(1)).join() : '';
+      if (key && key === drawn) return;
+      drawn = key;
+      root.style.visibility = 'visible';
       root.style.opacity = String(opacity);
       root.style.transform = `translate(${x}px,${y}px)`;
       if (opacity <= 0) return;

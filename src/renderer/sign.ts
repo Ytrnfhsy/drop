@@ -12,13 +12,18 @@ export type Sign = Direction | 'move' | number;
 /** Значок посеред краплі: майбутня дія, пересування або гучність у відсотках. */
 export function createSign(root: HTMLElement): (sign: Sign | null, opacity: number, x: number, y: number, scale: number) => void {
   let shown: Sign | null = null;
+  let clear = false;
   return (sign, opacity, x, y, scale) => {
     if (sign !== null && sign !== shown) {
       shown = sign;
       root.innerHTML = typeof sign === 'number'
         ? `<b>${sign}%</b>` : `<svg viewBox="0 0 30 30"><path d="${PATHS[sign]}"/></svg>`;
     }
-    root.style.opacity = String(sign === null ? 0 : opacity);
+    const hidden = sign === null || opacity < 0.004;
+    if (hidden && clear) return;
+    clear = hidden;
+    root.style.visibility = hidden ? 'hidden' : 'visible';
+    root.style.opacity = String(hidden ? 0 : opacity);
     root.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
   };
 }

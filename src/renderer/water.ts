@@ -144,6 +144,13 @@ export interface Scene {
 
 type Draw = (s: Scene | null) => void;
 
+/** Чи малює замість відеокарти процесор: так буває у віртуальних машинах і без драйвера. */
+export function drawnByProcessor(canvas: HTMLCanvasElement): boolean {
+  const gl = canvas.getContext('webgl2');
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  return !!info && /swiftshader|basic render|llvmpipe|softpipe/i.test(String(gl!.getParameter(info.UNMASKED_RENDERER_WEBGL)));
+}
+
 /**
  * Малює краплю. Полотно прозоре: альфа йде просто на робочий стіл.
  * Після сну або збою драйвера контекст WebGL зникає; тоді все створюється
@@ -202,22 +209,54 @@ function prepare(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): Draw | 
     return { shown: null as ImageBitmap | null };
   });
 
+  // Процесорові вчетверо більше пікселів на щільному екрані не по силі.
+  const sparing = drawnByProcessor(canvas);
+  let empty = false;
+  let placed = '';
   return (s) => {
-    const scale = devicePixelRatio;
-    const w = Math.round(canvas.clientWidth * scale);
-    const h = Math.round(canvas.clientHeight * scale);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    if (!s && empty) return; // порожнє полотно вдруге не чистимо: це теж коштує кадру
+    empty = !s;
+    const scale = sparing ? Math.min(1, devicePixelRatio) : devicePixelRatio;
+    if (!s) {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return;
+    }
+    // Полотно не більше за потрібну ділянку: система накладає його на екран цілком.
+    const { area } = s;
+    const w = Math.ceil(area.hx * scale) * 2;
+    const h = Math.ceil(area.hy * scale) * 2;
+    const left = Math.round(area.x * scale) - w / 2;
+    const top = Math.round(area.y * scale) - h / 2;
+    const place = [w, h, left, top, scale].join();
+    if (place !== placed) {
+      placed = place;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      canvas.style.width = `${w / scale}px`;
+      canvas.style.height = `${h / scale}px`;
+      canvas.style.transform = `translate(${left / scale}px,${top / scale}px)`;
+    }
+    const x = s.x * scale - left - w / 2;
+    const y = s.y * scale - top - h / 2;
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (!s) return;
-    // Шейдер рахує лише довкола краплі, а не все вікно.
-    const { area } = s;
+    // Шейдер рахує лише там, де зараз справді є вода.
+    const swell = s.unit * Math.max(0, ...s.outline) + 9 * s.scale + 3;
+    const box = { left: -s.hx - swell, right: s.hx + swell, top: -s.hy - swell, bottom: s.hy + swell };
+    for (const d of s.drops) {
+      if (!d.flying) continue;
+      const r = d.r + 9 * s.scale + 3;
+      box.left = Math.min(box.left, d.x - r);
+      box.right = Math.max(box.right, d.x + r);
+      box.top = Math.min(box.top, d.y - r);
+      box.bottom = Math.max(box.bottom, d.y + r);
+    }
     gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(Math.floor(w / 2 + (area.x - area.hx) * scale), Math.floor(h / 2 - (area.y + area.hy) * scale),
-      Math.ceil(area.hx * 2 * scale), Math.ceil(area.hy * 2 * scale));
+    gl.scissor(Math.floor(w / 2 + x + box.left * scale), Math.floor(h / 2 - y - box.bottom * scale),
+      Math.ceil((box.right - box.left) * scale) + 1, Math.ceil((box.bottom - box.top) * scale) + 1);
     gl.uniform2f(uSize, w, h);
-    gl.uniform2f(uCenter, s.x * scale, s.y * scale);
+    gl.uniform2f(uCenter, x, y);
     gl.uniform2f(uHalf, s.hx * scale, s.hy * scale);
     gl.uniform1f(uRound, s.round);
     gl.uniform1f(uUnit, s.unit * scale);

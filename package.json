@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Аудіоплеєр-крапля, що плаває поверх вікон і пульсує від музики",
   "private": true,
   "main": "dist/main.cjs",

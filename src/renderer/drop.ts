@@ -16,11 +16,14 @@ import { createSign, type Sign } from './sign.ts';
 import { MAX_HEIGHT, Spray, type Host } from './spray.ts';
 import { createTitle } from './title.ts';
 import { connectSystem, describeSong } from './system.ts';
-import { ART_SIZE, createWater } from './water.ts';
+import { ART_SIZE, createWater, drawnByProcessor } from './water.ts';
 
 const nx = (window as unknown as { nx: Bridge }).nx;
 const canvas = document.querySelector<HTMLCanvasElement>('#drop')!;
 const draw = createWater(canvas, () => wake());
+/** Без відеокарти кожен кадр малює процесор, тож у спокої їх удвічі менше. */
+const sparing = drawnByProcessor(canvas);
+const SPARING_MS = 1000 / 30;
 const label = createTitle(document.querySelector<HTMLElement>('#title')!);
 const drawSign = createSign(document.querySelector<HTMLElement>('#sign')!);
 
@@ -180,7 +183,9 @@ function tick(now: number): void {
     && tones.every((t, i) => t.every((v, c) => Math.abs(v - targetTones[i][c]) < 0.004));
   if (big && !expand.goal && expand.still(0.004)) setBig(false);
   updateReach(settled);
-  frame = settled ? 0 : requestAnimationFrame(tick);
+  const calmly = sparing && phase === 'idle' && expand.still(0.004) && hx.still(0.5) && shift.still(0.5);
+  frame = settled ? 0 : calmly ? window.setTimeout(() => { frame = requestAnimationFrame(tick); }, SPARING_MS - 6)
+    : requestAnimationFrame(tick);
 }
 
 /** Центр краплі відносно середини вікна. Розкрита стрибає менше, щоб назва читалась. */
