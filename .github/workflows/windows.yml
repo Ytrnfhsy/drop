@@ -4,8 +4,6 @@ name: Windows
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: ['claude/windows']
 
 permissions:
   contents: read
@@ -53,7 +51,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-setup
+          name: package-windows
           path: release/drop-*-setup.exe
           retention-days: 7
           compression-level: 0
